@@ -17,7 +17,6 @@ from pathlib import Path
 import pickle
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from src.data.database import get_connection
 

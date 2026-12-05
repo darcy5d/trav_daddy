@@ -18,8 +18,6 @@ from typing import Optional, Dict, Tuple, List
 from dataclasses import dataclass
 import math
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
 from config import ELO_CONFIG, DATABASE_PATH
 from src.data.database import get_db_connection, get_connection
 

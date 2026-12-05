@@ -18,8 +18,6 @@ from pathlib import Path
 from datetime import datetime
 import shutil
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from src.data.database import get_db_connection
 from src.elo.calculator_v3 import EloCalculatorV3, calculate_all_elos_v3
 from config import DATABASE_PATH

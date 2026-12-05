@@ -17,8 +17,6 @@ from pathlib import Path
 from typing import Optional, Dict, Tuple, List
 import math
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
 from config import ELO_CONFIG, DATABASE_PATH
 from src.data.database import get_db_connection
 

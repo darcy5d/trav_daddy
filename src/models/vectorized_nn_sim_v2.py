@@ -61,10 +61,9 @@ except ImportError:  # pragma: no cover
     )
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.franchise_resolver import get_resolver  # noqa: E402
-from src.features.ball_training_data_v2 import (  # noqa: E402
+from src.data.franchise_resolver import get_resolver
+from src.features.ball_training_data_v2 import (
     FORMAT_ID,
     GENDER_ID,
     LABEL_DOT,
@@ -77,13 +76,13 @@ from src.features.ball_training_data_v2 import (  # noqa: E402
     ERA_NORM_DIVISOR,
     N_CONTINUOUS,
 )
-from src.features.ball_training_data import normalize_elo  # noqa: E402
-from src.features.venue_stats import VenueStatsBuilder  # noqa: E402
-from src.models.calibration import (  # noqa: E402
+from src.features.ball_training_data import normalize_elo
+from src.features.venue_stats import VenueStatsBuilder
+from src.models.calibration import (
     CalibrationBundle,
     calibrate_probabilities,
 )
-from src.utils.format_constants import (  # noqa: E402
+from src.utils.format_constants import (
     overs_for_format,
     phase_arrays,
     balls_for_format,

@@ -27,9 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from src.data.database import get_connection, get_db_connection, init_franchise_tables  # noqa: E402
+from src.data.database import get_connection, get_db_connection, init_franchise_tables
 
 logging.basicConfig(
     level=logging.INFO,

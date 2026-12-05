@@ -19,8 +19,6 @@ import logging
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from src.integrations.polymarket.reconcile import reconcile_pending_bets
 
 logging.basicConfig(

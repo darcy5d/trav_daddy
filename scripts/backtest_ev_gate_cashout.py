@@ -48,8 +48,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from src.data.database import get_connection
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE

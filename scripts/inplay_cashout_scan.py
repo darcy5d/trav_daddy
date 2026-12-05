@@ -30,8 +30,6 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from src.data.database import get_connection, init_cashout_columns
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.polymarket.cashout import scan_for_cashouts

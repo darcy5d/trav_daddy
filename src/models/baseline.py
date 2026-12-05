@@ -26,7 +26,6 @@ from sklearn.metrics import (
 from sklearn.preprocessing import StandardScaler
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import MODEL_CONFIG
 

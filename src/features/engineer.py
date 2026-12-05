@@ -14,8 +14,6 @@ from pathlib import Path
 from typing import Optional, Dict, List, Tuple, Any
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
 from config import FEATURE_CONFIG, ELO_CONFIG
 from src.data.database import get_db_connection
 from src.elo.calculator import EloCalculator

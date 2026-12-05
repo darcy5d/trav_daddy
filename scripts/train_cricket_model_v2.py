@@ -37,15 +37,13 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 try:
-    import keras  # noqa: F401
+    import keras
     import tensorflow as tf
 except ImportError:  # pragma: no cover
     raise SystemExit("Training v2 requires tensorflow + keras")
 
-from src.features.ball_training_data_v2 import (  # noqa: E402
+from src.features.ball_training_data_v2 import (
     CONTINUOUS_COLUMNS,
     FORMAT_ID,
     GENDER_ID,
@@ -53,7 +51,7 @@ from src.features.ball_training_data_v2 import (  # noqa: E402
     NUM_CLASSES_V2,
     LABEL_NAMES,
 )
-from src.models.cricket_model_v2 import (  # noqa: E402
+from src.models.cricket_model_v2 import (
     CricketModelV2Config,
     ROUTE_KEYS,
     build_cricket_model_v2,
@@ -144,7 +142,7 @@ def route_index_for_row(format_id: int, gender_id: int) -> int:
 
 def build_per_route_sample_weights(
     arrays: Dict[str, np.ndarray],
-    class_weights: Dict[int, float],  # noqa: ARG001 - kept for API compat
+    class_weights: Dict[int, float],  # kept for API compat
 ) -> Dict[str, np.ndarray]:
     """Build per-route sample weight arrays for the multi-task loss.
 

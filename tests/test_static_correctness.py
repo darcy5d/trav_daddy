@@ -97,6 +97,31 @@ def test_no_duplicate_dict_literal_keys() -> None:
     )
 
 
+def test_no_sys_path_mutations() -> None:
+    """Repo is installable via `pip install -e .`; do not mutate sys.path in modules."""
+    offenders: list[str] = []
+    for path in _iter_python_files():
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"insert", "append"}
+                and isinstance(node.func.value, ast.Attribute)
+                and isinstance(node.func.value.value, ast.Name)
+                and node.func.value.value.id == "sys"
+                and node.func.value.attr == "path"
+            ):
+                rel = path.relative_to(REPO_ROOT)
+                offenders.append(f"{rel}:{node.lineno} calls sys.path.{node.func.attr}()")
+
+    assert not offenders, (
+        "Do not hack sys.path in modules — install the repo editable via "
+        "`pip install --no-deps -e .` (configured in pyproject.toml):\n  "
+        + "\n  ".join(offenders)
+    )
+
+
 def test_toss_match_double_outcome_prob_does_not_raise_name_error() -> None:
     """Regression guard for undefined `norm_t1` in _model_outcome_prob_for_label."""
     market_probs = {

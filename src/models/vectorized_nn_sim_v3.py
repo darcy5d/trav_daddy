@@ -39,14 +39,13 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.models.vectorized_nn_sim_v2 import (  # noqa: E402
+from src.models.vectorized_nn_sim_v2 import (
     V2Simulator,
     V2SimulatorConfig,
     OUTCOME_RUNS_V2,
 )
-from src.features.ball_training_data_v3 import (  # noqa: E402
+from src.features.ball_training_data_v3 import (
     CONTINUOUS_COLUMNS as CONTINUOUS_COLUMNS_V3,
     N_CONTINUOUS as N_CONTINUOUS_V3,
 )

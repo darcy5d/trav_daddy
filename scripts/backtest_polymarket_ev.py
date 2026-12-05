@@ -55,16 +55,14 @@ def _lookback_sort_key(label: str) -> float:
         return float(s[:-1]) * 24.0
     return 0.0
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from src.data.database import get_connection, get_db_connection, init_franchise_tables  # noqa: E402
-from src.integrations.polymarket import PolymarketClient  # noqa: E402
-from src.integrations.polymarket.historical import (  # noqa: E402
+from src.data.database import get_connection, get_db_connection, init_franchise_tables
+from src.integrations.polymarket import PolymarketClient
+from src.integrations.polymarket.historical import (
     fetch_pre_match_prices,
     lookup_settled_markets_for_match,
     market_outcome_label_to_token_id,
 )
-from src.integrations.odds.polymarket_compare import (  # noqa: E402
+from src.integrations.odds.polymarket_compare import (
     PolymarketComparisonService,
     MARKET_TYPE_MONEYLINE,
     MARKET_TYPE_TOP_BATTER,
@@ -73,14 +71,14 @@ from src.integrations.odds.polymarket_compare import (  # noqa: E402
     POLYMARKET_TAKER_FEE,
     _coerce_list,
 )
-from src.models.backtest import (  # noqa: E402
+from src.models.backtest import (
     _historical_team_elo,
     _historical_player_elos,
     _team_lineup_from_stats,
     _override_simulator_elos,
     load_holdout_matches,
 )
-from src.models.market_outputs import derive_polymarket_market_probs  # noqa: E402
+from src.models.market_outputs import derive_polymarket_market_probs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)

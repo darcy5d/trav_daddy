@@ -17,7 +17,6 @@ from datetime import datetime, timedelta
 
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import CRICKET_DATA_API_KEY, CRICKET_DATA_BASE_URL
 

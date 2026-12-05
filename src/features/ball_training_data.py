@@ -28,7 +28,6 @@ from pathlib import Path
 from tqdm import tqdm
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import DATABASE_PATH
 from src.data.database import get_connection

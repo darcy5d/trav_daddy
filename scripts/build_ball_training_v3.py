@@ -20,9 +20,7 @@ import logging
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from src.features.ball_training_data_v3 import BuildConfigV3, build_ball_training_v3  # noqa: E402
+from src.features.ball_training_data_v3 import BuildConfigV3, build_ball_training_v3
 
 logging.basicConfig(
     level=logging.INFO,

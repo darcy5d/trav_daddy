@@ -41,16 +41,15 @@ import numpy as np
 from tqdm import tqdm
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.database import get_connection  # noqa: E402
-from src.data.franchise_resolver import get_resolver  # noqa: E402
-from src.features.ball_training_data import (  # noqa: E402
+from src.data.database import get_connection
+from src.data.franchise_resolver import get_resolver
+from src.features.ball_training_data import (
     get_team_elo_at_date,
     get_player_elo_at_date,
     normalize_elo,
 )
-from src.features.ball_training_data_v2 import (  # noqa: E402
+from src.features.ball_training_data_v2 import (
     LABEL_NAMES,
     LABEL_WICKET,
     LABEL_WIDE,
@@ -66,8 +65,8 @@ from src.features.ball_training_data_v2 import (  # noqa: E402
     compute_sample_weight,
     _load_elo_lookups,
 )
-from src.features.venue_stats import VenueStatsBuilder  # noqa: E402
-from src.utils.format_constants import balls_for_format, phase_for_over  # noqa: E402
+from src.features.venue_stats import VenueStatsBuilder
+from src.utils.format_constants import balls_for_format, phase_for_over
 
 logger = logging.getLogger(__name__)
 

@@ -29,8 +29,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from config import DATABASE_PATH
 
 # Match clob_fills.PARTIAL_FILL_TOPUP_THRESHOLD: ignore sub-2c rounding noise.
