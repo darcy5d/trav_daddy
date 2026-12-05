@@ -23,21 +23,8 @@ from typing import Generator, List, Dict, Any
 
 import pytest
 
+from src.data.database import apply_betting_schema
 from src.integrations.polymarket import live_bankroll as lb
-
-
-SCHEMA_SQL = """
-CREATE TABLE bet_ledger (
-    bet_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    proposed_at TEXT, placed_at TEXT, filled_at TEXT, settled_at TEXT,
-    fixture_key TEXT, market_type TEXT,
-    polymarket_market_id TEXT, polymarket_token_id TEXT,
-    side_label TEXT, side TEXT,
-    size_usdc REAL, fill_price REAL, fill_size_usdc REAL,
-    settle_outcome INTEGER, pnl_realised_usdc REAL,
-    status TEXT NOT NULL, mode TEXT, bet_kind TEXT, strategy_label TEXT
-);
-"""
 
 # Real Kent v Surrey moneyline token (the actual on-chain winner).
 KENT = "63481202800640501291080291426432074042406150825592145646442778681524904627806"
@@ -71,15 +58,27 @@ class FakePM:
 def db() -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
+    apply_betting_schema(conn)
     yield conn
     conn.close()
 
 
 def _insert(db, **kw):
-    cols = ", ".join(kw.keys())
-    ph = ", ".join("?" for _ in kw)
-    db.execute(f"INSERT INTO bet_ledger ({cols}) VALUES ({ph})", tuple(kw.values()))
+    row = {
+        "proposed_at": _now(),
+        "fixture_key": "fx-test",
+        "market_type": "moneyline",
+        "model_prob": 0.60,
+        "market_price_at_proposal": 0.50,
+        "edge_pp": 10.0,
+        "side": "BUY",
+        "size_usdc": 25.0,
+        "mode": "auto",
+    }
+    row.update(kw)
+    cols = ", ".join(row.keys())
+    ph = ", ".join("?" for _ in row)
+    db.execute(f"INSERT INTO bet_ledger ({cols}) VALUES ({ph})", tuple(row.values()))
     db.commit()
 
 

@@ -11,6 +11,7 @@ from typing import Generator
 
 import pytest
 
+from src.data.database import apply_betting_schema
 from src.integrations.polymarket.paper_strategies import STRATEGIES
 from src.integrations.polymarket.paper_inputs import compute_xi_signature
 from src.integrations.polymarket import rebalance
@@ -70,49 +71,7 @@ def _now() -> str:
 def ledger() -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.execute(
-        """
-        CREATE TABLE bet_ledger (
-            bet_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            proposed_at TEXT NOT NULL,
-            placed_at TEXT,
-            filled_at TEXT,
-            cancelled_at TEXT,
-            settled_at TEXT,
-            match_id INTEGER,
-            fixture_key TEXT NOT NULL,
-            market_type TEXT NOT NULL,
-            polymarket_market_id TEXT,
-            polymarket_token_id TEXT,
-            polymarket_order_id TEXT,
-            side_label TEXT,
-            model_prob REAL NOT NULL,
-            market_price_at_proposal REAL NOT NULL,
-            edge_pp REAL NOT NULL,
-            side TEXT NOT NULL,
-            size_usdc REAL NOT NULL,
-            fees_estimated_usdc REAL,
-            fill_price REAL,
-            fill_size_usdc REAL,
-            settle_outcome INTEGER,
-            pnl_realised_usdc REAL,
-            status TEXT NOT NULL,
-            mode TEXT NOT NULL,
-            error_message TEXT,
-            bet_kind TEXT,
-            strategy_label TEXT,
-            bankroll_at_proposal REAL,
-            bankroll_after_settle REAL,
-            phase TEXT,
-            xi_signature TEXT,
-            toss_winner_team_id INTEGER,
-            toss_chose_to TEXT,
-            kickoff_at TEXT,
-            cancel_reason TEXT,
-            exit_cost_usdc REAL DEFAULT 0
-        )
-        """
-    )
+    apply_betting_schema(conn)
     yield conn
     conn.close()
 

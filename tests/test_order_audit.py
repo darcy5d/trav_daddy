@@ -14,102 +14,8 @@ from typing import Generator
 
 import pytest
 
+from src.data.database import apply_betting_schema
 from src.integrations.polymarket import order_audit
-
-
-SCHEMA_SQL = """
-CREATE TABLE bet_ledger (
-    bet_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    proposed_at TEXT NOT NULL,
-    placed_at TEXT,
-    filled_at TEXT,
-    cancelled_at TEXT,
-    settled_at TEXT,
-    fixture_key TEXT,
-    market_type TEXT,
-    polymarket_market_id TEXT,
-    polymarket_token_id TEXT,
-    polymarket_order_id TEXT,
-    side_label TEXT,
-    side TEXT,
-    size_usdc REAL,
-    fill_price REAL,
-    fill_size_usdc REAL,
-    pnl_realised_usdc REAL,
-    settle_outcome INTEGER,
-    status TEXT NOT NULL,
-    mode TEXT NOT NULL DEFAULT 'auto',
-    bet_kind TEXT DEFAULT 'real',
-    strategy_label TEXT,
-    error_message TEXT,
-    cancel_reason TEXT,
-    error_category TEXT,
-    reconciled_at TEXT,
-    kickoff_at TEXT
-);
-
-CREATE TABLE order_plans (
-    plan_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    bet_ledger_id INTEGER,
-    fixture_key TEXT,
-    strategy_label TEXT,
-    token_id TEXT,
-    side TEXT,
-    total_size_usdc REAL,
-    chunk_size_usdc REAL,
-    chunks_total INTEGER,
-    chunks_placed INTEGER DEFAULT 0,
-    chunks_filled INTEGER DEFAULT 0,
-    filled_size_usdc REAL DEFAULT 0,
-    avg_fill_price REAL,
-    max_acceptable_price REAL,
-    base_price REAL,
-    price_step_pp REAL,
-    kickoff_at TEXT,
-    status TEXT DEFAULT 'pending',
-    created_at TEXT,
-    updated_at TEXT
-);
-
-CREATE TABLE order_chunks (
-    chunk_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plan_id INTEGER NOT NULL,
-    chunk_index INTEGER NOT NULL,
-    limit_price REAL,
-    size_usdc REAL,
-    size_shares REAL,
-    polymarket_order_id TEXT,
-    status TEXT DEFAULT 'pending',
-    placed_at TEXT,
-    filled_at TEXT,
-    fill_price REAL,
-    fill_size_usdc REAL
-);
-
-CREATE TABLE order_history (
-    history_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    polymarket_order_id TEXT NOT NULL UNIQUE,
-    bet_id INTEGER,
-    chunk_id INTEGER,
-    plan_id INTEGER,
-    token_id TEXT NOT NULL,
-    side TEXT NOT NULL,
-    order_kind TEXT NOT NULL,
-    limit_price REAL,
-    size_usdc REAL,
-    size_shares REAL,
-    posted_at TEXT NOT NULL,
-    final_status TEXT NOT NULL,
-    final_reason TEXT,
-    replaced_by_order_id TEXT,
-    fill_usdc REAL DEFAULT 0,
-    fill_price REAL,
-    filled_at TEXT,
-    last_seen_at TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT
-);
-"""
 
 
 def _utc(delta_minutes: int = 0) -> str:
@@ -120,7 +26,7 @@ def _utc(delta_minutes: int = 0) -> str:
 def db() -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
+    apply_betting_schema(conn)
     yield conn
     conn.close()
 
@@ -215,8 +121,14 @@ def test_record_order_error_creates_row_without_oid(db):
 
 
 def test_all_known_order_ids_unions_sources(db):
-    db.execute("INSERT INTO bet_ledger (proposed_at, fixture_key, market_type, status, mode, polymarket_order_id) VALUES (?, ?, ?, ?, ?, ?)",
-               (_utc(), "fk", "moneyline", "filled", "auto", "0xfrom_bet"))
+    db.execute(
+        """INSERT INTO bet_ledger (
+            proposed_at, fixture_key, market_type, model_prob,
+            market_price_at_proposal, edge_pp, side, size_usdc,
+            status, mode, polymarket_order_id
+        ) VALUES (?, ?, ?, 0.6, 0.5, 10.0, 'BUY', 10.0, ?, ?, ?)""",
+        (_utc(), "fk", "moneyline", "filled", "auto", "0xfrom_bet"),
+    )
     db.execute("INSERT INTO order_plans (created_at, fixture_key, strategy_label, token_id, side, total_size_usdc, chunk_size_usdc, chunks_total, max_acceptable_price, base_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                (_utc(), "fk", "s", "tk", "BUY", 10.0, 10.0, 1, 0.5, 0.4))
     db.execute("INSERT INTO order_chunks (plan_id, chunk_index, limit_price, size_usdc, polymarket_order_id, status) VALUES (?, ?, ?, ?, ?, ?)",
@@ -236,9 +148,10 @@ def test_all_known_order_ids_unions_sources(db):
 def _insert_bet(db, *, status, proposed_at, kickoff_at=None, polymarket_order_id=None):
     db.execute(
         """INSERT INTO bet_ledger (
-            proposed_at, fixture_key, market_type, status, mode,
+            proposed_at, fixture_key, market_type, model_prob,
+            market_price_at_proposal, edge_pp, status, mode,
             kickoff_at, polymarket_order_id, side_label, side, size_usdc
-        ) VALUES (?, ?, ?, ?, 'auto', ?, ?, ?, 'BUY', 10.0)""",
+        ) VALUES (?, ?, ?, 0.6, 0.5, 10.0, ?, 'auto', ?, ?, ?, 'BUY', 10.0)""",
         (proposed_at, "crint-test-2026-01-01", "moneyline", status, kickoff_at, polymarket_order_id, "Team A"),
     )
     return db.execute("SELECT last_insert_rowid()").fetchone()[0]

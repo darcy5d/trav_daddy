@@ -460,70 +460,97 @@ def init_franchise_tables(db_path: Optional[Path] = None) -> bool:
         return False
 
 
+_DATA_DIR = Path(__file__).parent
+
+_BET_LEDGER_V6_COLUMNS = [
+    ("bet_kind",              "TEXT DEFAULT 'real'"),
+    ("strategy_label",        "TEXT"),
+    ("bankroll_at_proposal",  "REAL"),
+    ("bankroll_after_settle", "REAL"),
+    ("phase",                 "TEXT DEFAULT 'pre_toss'"),
+    ("xi_signature",          "TEXT"),
+    ("toss_winner_team_id",   "INTEGER"),
+    ("toss_chose_to",         "TEXT"),
+    ("kickoff_at",            "TEXT"),
+    ("model_snapshot",        "TEXT"),
+    ("exit_cost_usdc",        "REAL DEFAULT 0"),
+]
+
+_BET_LEDGER_CASHOUT_COLUMNS = [
+    ("cashout_triggered_at",   "TEXT"),
+    ("cashout_price",          "REAL"),
+    ("cashout_pnl_usdc",       "REAL"),
+    ("cashout_threshold_used", "REAL"),
+    ("cashout_order_id",       "TEXT"),
+    ("cashout_reason",         "TEXT"),
+]
+
+_BET_LEDGER_RISK_COLUMNS = [
+    ("match_settle_outcome", "INTEGER"),
+    ("match_winner",         "TEXT"),
+    ("kelly_uncapped_stake", "REAL"),
+]
+
+_BET_LEDGER_AUDIT_COLUMNS = [
+    ("cancel_reason",  "TEXT"),
+    ("error_category", "TEXT"),
+    ("reconciled_at",  "TEXT"),
+]
+
+
+def _add_missing_columns(
+    conn: sqlite3.Connection,
+    table: str,
+    columns: list[tuple[str, str]],
+) -> None:
+    for col_name, col_type in columns:
+        if not _column_exists(conn, table, col_name):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}")
+            logger.info(f"Added {table}.{col_name} column")
+
+
+def apply_betting_schema(conn: sqlite3.Connection) -> None:
+    """Apply canonical betting, TWAP, cashout, audit, and telemetry DDL onto `conn`.
+
+    Single source of truth for both production init and in-memory test fixtures
+    so tests always exercise real CHECK constraints and migrated columns.
+    """
+    conn.executescript((_DATA_DIR / "schema_v5_betting.sql").read_text())
+    _add_missing_columns(conn, "bet_ledger", _BET_LEDGER_V6_COLUMNS)
+    conn.executescript((_DATA_DIR / "schema_v6_paper_betting.sql").read_text())
+    conn.executescript((_DATA_DIR / "schema_v7_twap.sql").read_text())
+    _add_missing_columns(conn, "bet_ledger", _BET_LEDGER_CASHOUT_COLUMNS)
+    conn.executescript((_DATA_DIR / "schema_v8_cashout.sql").read_text())
+    _add_missing_columns(conn, "bet_ledger", _BET_LEDGER_RISK_COLUMNS)
+    conn.executescript((_DATA_DIR / "schema_v10_order_history.sql").read_text())
+    _add_missing_columns(conn, "bet_ledger", _BET_LEDGER_AUDIT_COLUMNS)
+    conn.executescript((_DATA_DIR / "schema_v11_live_model_snapshots.sql").read_text())
+    conn.executescript((_DATA_DIR / "schema_v12_mm_snapshots.sql").read_text())
+    conn.executescript((_DATA_DIR / "schema_v13_capital_flows.sql").read_text())
+    conn.commit()
+
+
 def init_betting_tables(db_path: Optional[Path] = None) -> bool:
     """Wave 5 Phase 6b + Wave 5.7: bet_ledger schema (V5 + V6 paper-bet columns).
 
-    Idempotent. Safe to call on every app startup. Creates `bet_ledger` from
-    schema_v5_betting.sql, then adds Wave 5.7 paper-bet columns (bet_kind,
-    strategy_label, bankroll_at_proposal, bankroll_after_settle) via
-    ALTER TABLE ADD COLUMN if they don't already exist.
+    Idempotent. Safe to call on every app startup.
     """
     if db_path is None:
         db_path = DATABASE_PATH
 
-    schema_path = Path(__file__).parent / "schema_v5_betting.sql"
+    schema_path = _DATA_DIR / "schema_v5_betting.sql"
     if not schema_path.exists():
         logger.error(f"Schema file not found: {schema_path}")
         return False
-    v6_path = Path(__file__).parent / "schema_v6_paper_betting.sql"
+    v6_path = _DATA_DIR / "schema_v6_paper_betting.sql"
 
     try:
         schema_sql = schema_path.read_text()
         with get_db_connection(db_path) as conn:
             conn.executescript(schema_sql)
-
-            # Wave 5.7: add paper-bet columns idempotently
-            paper_columns = [
-                ("bet_kind",              "TEXT DEFAULT 'real'"),
-                ("strategy_label",        "TEXT"),
-                ("bankroll_at_proposal",  "REAL"),
-                ("bankroll_after_settle", "REAL"),
-                # Wave 5.7b: phase tag - 'pre_toss' (default) or 'post_toss'
-                # for bets placed AFTER the toss outcome was known. Lets
-                # us A/B-compare pre-toss vs post-toss strategy ROI.
-                ("phase",                 "TEXT DEFAULT 'pre_toss'"),
-                # Confirmed XI hash at bet time (when post-toss). Helps
-                # debugging which lineup the model used.
-                ("xi_signature",          "TEXT"),
-                # Toss outcome captured at bet time (post-toss only).
-                ("toss_winner_team_id",   "INTEGER"),
-                ("toss_chose_to",         "TEXT"),
-                # Wave 5.8.2: scheduled match start (ISO8601 UTC) at the
-                # moment we placed the bet. Lets the UI show "T-X.Xh to
-                # kickoff" per bet and post-hoc-bucket bets by actual
-                # time-to-match relative to the paper-trading comparison.
-                ("kickoff_at",            "TEXT"),
-                # Wave 5.9.1: compact JSON snapshot of active model versions
-                # at bet time, e.g. '{"t20_male":"male_t20_20260416",...}'.
-                # Enables per-model-version calibration grouping in rollups.
-                ("model_snapshot",        "TEXT"),
-                # Wave 6: cumulative entry-cost (USDC) already removed from this
-                # BUY row by partial exits (rebalance/cashout SELLs). Lets the
-                # TWAP fill reconcile compute open stake as
-                # (gross_filled - exit_cost_usdc) instead of resetting
-                # fill_size_usdc back to the gross on-chain fill, which used to
-                # wipe the decrement and over-count open positions.
-                ("exit_cost_usdc",        "REAL DEFAULT 0"),
-            ]
-            for col_name, col_type in paper_columns:
-                if not _column_exists(conn, "bet_ledger", col_name):
-                    conn.execute(f"ALTER TABLE bet_ledger ADD COLUMN {col_name} {col_type}")
-                    logger.info(f"Added bet_ledger.{col_name} column")
-
-            # V6 schema script (just CREATE INDEX IF NOT EXISTS lines)
+            _add_missing_columns(conn, "bet_ledger", _BET_LEDGER_V6_COLUMNS)
             if v6_path.exists():
                 conn.executescript(v6_path.read_text())
-
             logger.info("Betting schema (V5 + V6 paper) initialized")
         return True
     except Exception as e:
@@ -541,30 +568,13 @@ def init_cashout_columns(db_path: Optional[Path] = None) -> bool:
     if db_path is None:
         db_path = DATABASE_PATH
 
-    cashout_columns = [
-        ("cashout_triggered_at",  "TEXT"),
-        ("cashout_price",         "REAL"),
-        ("cashout_pnl_usdc",      "REAL"),
-        ("cashout_threshold_used","REAL"),
-        ("cashout_order_id",      "TEXT"),
-        ("cashout_reason",        "TEXT"),
-    ]
-
-    schema_path = Path(__file__).parent / "schema_v8_cashout.sql"
+    schema_path = _DATA_DIR / "schema_v8_cashout.sql"
 
     try:
         with get_db_connection(db_path) as conn:
-            for col_name, col_type in cashout_columns:
-                if not _column_exists(conn, "bet_ledger", col_name):
-                    conn.execute(
-                        f"ALTER TABLE bet_ledger ADD COLUMN {col_name} {col_type}"
-                    )
-                    logger.info(f"Added bet_ledger.{col_name} column")
-
-            # Apply schema file for the partial index (idempotent).
+            _add_missing_columns(conn, "bet_ledger", _BET_LEDGER_CASHOUT_COLUMNS)
             if schema_path.exists():
                 conn.executescript(schema_path.read_text())
-
             logger.info("Cashout columns (V8) initialized")
         return True
     except Exception as e:
@@ -577,33 +587,14 @@ def init_cashout_columns(db_path: Optional[Path] = None) -> bool:
 def init_risk_columns(db_path: Optional[Path] = None) -> bool:
     """Live Risk Management: add persisted risk-analytics columns to bet_ledger.
 
-    Idempotent. Safe to call on every app startup. Adds:
-      - match_settle_outcome: eventual market result for the bet's side (1 win /
-        0 loss). Distinct from settle_outcome, which is NULL on cashed-out rows;
-        this lets the risk dashboard compute hold-to-settlement counterfactuals
-        straight from the DB with no live Polymarket calls at render time.
-      - match_winner: winning team label (display / audit).
-      - kelly_uncapped_stake: numeric uncapped Kelly stake (before the
-        kelly_fraction_cap), so "risk trimmed by the cap" is summable without
-        parsing the human-readable sizing_notes string.
+    Idempotent. Safe to call on every app startup.
     """
     if db_path is None:
         db_path = DATABASE_PATH
 
-    risk_columns = [
-        ("match_settle_outcome", "INTEGER"),
-        ("match_winner",         "TEXT"),
-        ("kelly_uncapped_stake", "REAL"),
-    ]
-
     try:
         with get_db_connection(db_path) as conn:
-            for col_name, col_type in risk_columns:
-                if not _column_exists(conn, "bet_ledger", col_name):
-                    conn.execute(
-                        f"ALTER TABLE bet_ledger ADD COLUMN {col_name} {col_type}"
-                    )
-                    logger.info(f"Added bet_ledger.{col_name} column")
+            _add_missing_columns(conn, "bet_ledger", _BET_LEDGER_RISK_COLUMNS)
             logger.info("Risk-analytics columns initialized")
         return True
     except Exception as e:
@@ -804,34 +795,21 @@ def init_twap_tables(db_path: Optional[Path] = None) -> bool:
 def init_order_history(db_path: Optional[Path] = None) -> bool:
     """Wave 5.13: order_history audit table + bet_ledger reason/category cols.
 
-    Idempotent. Safe to call on every app startup. Adds:
-      - order_history table (every Polymarket order id we have ever posted)
-      - bet_ledger.cancel_reason / .error_category / .reconciled_at columns
+    Idempotent. Safe to call on every app startup.
     """
     if db_path is None:
         db_path = DATABASE_PATH
 
-    schema_path = Path(__file__).parent / "schema_v10_order_history.sql"
+    schema_path = _DATA_DIR / "schema_v10_order_history.sql"
     if not schema_path.exists():
         logger.error(f"Schema file not found: {schema_path}")
         return False
-
-    audit_columns = [
-        ("cancel_reason",   "TEXT"),
-        ("error_category",  "TEXT"),
-        ("reconciled_at",   "TEXT"),
-    ]
 
     try:
         schema_sql = schema_path.read_text()
         with get_db_connection(db_path) as conn:
             conn.executescript(schema_sql)
-            for col_name, col_type in audit_columns:
-                if not _column_exists(conn, "bet_ledger", col_name):
-                    conn.execute(
-                        f"ALTER TABLE bet_ledger ADD COLUMN {col_name} {col_type}"
-                    )
-                    logger.info(f"Added bet_ledger.{col_name} column")
+            _add_missing_columns(conn, "bet_ledger", _BET_LEDGER_AUDIT_COLUMNS)
             logger.info("Order history (V10) initialized")
         return True
     except Exception as e:

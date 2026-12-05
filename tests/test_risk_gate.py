@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
+from src.data.database import apply_betting_schema
 from src.integrations.polymarket.risk_gate import (
     can_place_bet,
     get_risk_status,
@@ -17,55 +18,9 @@ from src.integrations.polymarket.risk_gate import (
 
 @pytest.fixture
 def in_memory_ledger() -> Generator[sqlite3.Connection, None, None]:
-    """SQLite in-memory connection with the bet_ledger schema applied.
-
-    Schema mirrors V5 (schema_v5_betting.sql) + V6 paper-trading extensions
-    (schema_v6_paper_betting.sql) + phase/xi/toss tracking columns used by
-    paper_bet_scan.py and bet_placement.py. All columns default to NULL so
-    pre-existing tests that don't set them still pass.
-    """
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    schema_sql = (
-        "CREATE TABLE bet_ledger ("
-        "  bet_id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        "  proposed_at TEXT NOT NULL,"
-        "  placed_at TEXT,"
-        "  filled_at TEXT,"
-        "  cancelled_at TEXT,"
-        "  settled_at TEXT,"
-        "  match_id INTEGER,"
-        "  fixture_key TEXT NOT NULL,"
-        "  market_type TEXT NOT NULL,"
-        "  polymarket_market_id TEXT,"
-        "  polymarket_token_id TEXT,"
-        "  polymarket_order_id TEXT,"
-        "  side_label TEXT,"
-        "  model_prob REAL NOT NULL,"
-        "  market_price_at_proposal REAL NOT NULL,"
-        "  edge_pp REAL NOT NULL,"
-        "  side TEXT NOT NULL,"
-        "  size_usdc REAL NOT NULL,"
-        "  fees_estimated_usdc REAL,"
-        "  fill_price REAL,"
-        "  fill_size_usdc REAL,"
-        "  settle_outcome INTEGER,"
-        "  pnl_realised_usdc REAL,"
-        "  status TEXT NOT NULL,"
-        "  mode TEXT NOT NULL,"
-        "  error_message TEXT,"
-        "  bet_kind TEXT,"
-        "  strategy_label TEXT,"
-        "  bankroll_at_proposal REAL,"
-        "  bankroll_after_settle REAL,"
-        "  phase TEXT,"
-        "  xi_signature TEXT,"
-        "  toss_winner_team_id INTEGER,"
-        "  toss_chose_to TEXT,"
-        "  kickoff_at TEXT"
-        ")"
-    )
-    conn.execute(schema_sql)
+    apply_betting_schema(conn)
     yield conn
     conn.close()
 

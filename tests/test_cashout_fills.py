@@ -18,53 +18,9 @@ from typing import Generator
 
 import pytest
 
+from src.data.database import apply_betting_schema
 from src.integrations.polymarket import cashout
 from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
-
-
-SCHEMA_SQL = """
-CREATE TABLE bet_ledger (
-    bet_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    proposed_at TEXT, placed_at TEXT, filled_at TEXT, settled_at TEXT,
-    fixture_key TEXT,
-    market_type TEXT,
-    polymarket_market_id TEXT,
-    polymarket_token_id TEXT,
-    side_label TEXT,
-    model_prob REAL NOT NULL,
-    market_price_at_proposal REAL NOT NULL,
-    edge_pp REAL NOT NULL,
-    side TEXT NOT NULL,
-    size_usdc REAL NOT NULL,
-    fees_estimated_usdc REAL,
-    fill_price REAL,
-    fill_size_usdc REAL,
-    settle_outcome INTEGER,
-    pnl_realised_usdc REAL,
-    bankroll_after_settle REAL,
-    status TEXT NOT NULL,
-    mode TEXT NOT NULL,
-    bet_kind TEXT,
-    strategy_label TEXT,
-    phase TEXT,
-    kickoff_at TEXT,
-    cashout_triggered_at TEXT,
-    cashout_price REAL,
-    cashout_pnl_usdc REAL,
-    cashout_threshold_used REAL,
-    cashout_order_id TEXT,
-    cashout_reason TEXT,
-    exit_cost_usdc REAL DEFAULT 0
-);
-CREATE TABLE order_history (
-    polymarket_order_id TEXT PRIMARY KEY, bet_id INTEGER, chunk_id INTEGER,
-    plan_id INTEGER, token_id TEXT, side TEXT, order_kind TEXT,
-    limit_price REAL, size_usdc REAL, size_shares REAL, posted_at TEXT,
-    final_status TEXT, final_reason TEXT, fill_usdc REAL, fill_price REAL,
-    filled_at TEXT, last_seen_at TEXT, replaced_by_order_id TEXT,
-    created_at TEXT, updated_at TEXT
-);
-"""
 
 
 class FakeClient:
@@ -109,7 +65,7 @@ def _now() -> str:
 def db() -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
+    apply_betting_schema(conn)
     yield conn
     conn.close()
 
