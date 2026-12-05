@@ -48,7 +48,8 @@ Visit `http://localhost:5001` and use:
 - `/team-explorer` — franchise unification + duplicate cleanup
 - `/rankings` — tiered ELO leaderboards
 - `/training` — model versions and data ingestion
-- `/live-betting` — Wave 5 Phase 6d (will appear once Phase 6 ships)
+- `/paper-trades` — paper trading ledger and performance
+- `/live-betting` — live Polymarket bet ledger, risk gate, and strategy breakdown
 
 ## Architecture
 
@@ -296,8 +297,6 @@ sqlite3 cricket.db "SELECT plan_id, fixture_key, status, chunks_placed, chunks_f
 │   └─ Dashboard, API, reconciliation                    │
 └─────────────────────────────────────────────────────────┘
 ```
-
-### TWAP execution (Wave 5.9)
 
 ### In-game cashout (Wave 5.10)
 
