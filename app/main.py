@@ -46,7 +46,7 @@ from flask_cors import CORS
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import DATABASE_PATH, CRICSHEET_MATCHES_URL, FlaskConfig
-from src.data.database import get_connection, get_db_connection
+from src.data.database import get_db_connection
 from src.features.toss_stats import TossSimulator
 from src.api.crex_scraper import format_type_to_model_format
 from src.integrations.credentials import get_market_credentials_status
@@ -2627,19 +2627,18 @@ def simulate_match_stream():
     team2_name_audit = "unknown"
     if team1_id or team2_id:
         try:
-            conn_audit = get_connection()
-            cur_audit = conn_audit.cursor()
-            if team1_id:
-                cur_audit.execute("SELECT name FROM teams WHERE team_id = ?", (team1_id,))
-                row = cur_audit.fetchone()
-                if row:
-                    team1_name_audit = row[0]
-            if team2_id:
-                cur_audit.execute("SELECT name FROM teams WHERE team_id = ?", (team2_id,))
-                row = cur_audit.fetchone()
-                if row:
-                    team2_name_audit = row[0]
-            conn_audit.close()
+            with get_db_connection() as conn_audit:
+                cur_audit = conn_audit.cursor()
+                if team1_id:
+                    cur_audit.execute("SELECT name FROM teams WHERE team_id = ?", (team1_id,))
+                    row = cur_audit.fetchone()
+                    if row:
+                        team1_name_audit = row[0]
+                if team2_id:
+                    cur_audit.execute("SELECT name FROM teams WHERE team_id = ?", (team2_id,))
+                    row = cur_audit.fetchone()
+                    if row:
+                        team2_name_audit = row[0]
         except Exception as e:
             logger.warning(f"[SIM_AUDIT] Could not look up team names: {e}")
     
