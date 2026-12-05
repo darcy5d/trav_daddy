@@ -4,6 +4,7 @@ import sqlite3
 import unittest
 from unittest.mock import MagicMock, patch
 
+from src.data.database import apply_betting_schema
 from src.integrations.polymarket import live_bankroll
 
 
@@ -11,23 +12,7 @@ class TestLiveBankrollPortfolio(unittest.TestCase):
     def _conn(self) -> sqlite3.Connection:
         conn = sqlite3.connect(":memory:")
         conn.row_factory = sqlite3.Row
-        conn.execute(
-            """
-            CREATE TABLE bet_ledger (
-                bet_id INTEGER PRIMARY KEY,
-                bet_kind TEXT,
-                status TEXT,
-                settled_at TEXT,
-                fill_size_usdc REAL,
-                fill_price REAL,
-                polymarket_token_id TEXT,
-                side_label TEXT,
-                side TEXT,
-                settle_outcome INTEGER,
-                strategy_label TEXT
-            )
-            """
-        )
+        apply_betting_schema(conn)
         return conn
 
     def test_redeemable_positions_sum_current_value(self):
@@ -78,9 +63,15 @@ class TestLiveBankrollPortfolio(unittest.TestCase):
         conn.execute(
             """
             INSERT INTO bet_ledger (
-                bet_id, bet_kind, status, settled_at, fill_size_usdc, fill_price,
+                bet_id, proposed_at, fixture_key, market_type, model_prob,
+                market_price_at_proposal, edge_pp, side, size_usdc, mode,
+                bet_kind, status, settled_at, fill_size_usdc, fill_price,
                 polymarket_token_id, side_label, strategy_label
-            ) VALUES (1, 'real', 'filled', NULL, 25.0, 0.5, 'token-open', 'Yes', 's1')
+            ) VALUES (
+                1, '2026-06-01T00:00:00+00:00', 'fx-1', 'moneyline', 0.6,
+                0.5, 10.0, 'BUY', 25.0, 'auto',
+                'real', 'filled', NULL, 25.0, 0.5, 'token-open', 'Yes', 's1'
+            )
             """
         )
         conn.commit()

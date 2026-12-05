@@ -19,33 +19,8 @@ from typing import Generator
 
 import pytest
 
+from src.data.database import apply_betting_schema
 from src.integrations.polymarket import cashout
-
-
-SCHEMA_SQL = """
-CREATE TABLE bet_ledger (
-    bet_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    fixture_key TEXT,
-    side_label TEXT,
-    polymarket_token_id TEXT,
-    fill_price REAL,
-    fill_size_usdc REAL,
-    pnl_realised_usdc REAL,
-    settle_outcome INTEGER,
-    bankroll_after_settle REAL,
-    status TEXT NOT NULL,
-    bet_kind TEXT DEFAULT 'real',
-    strategy_label TEXT,
-    settled_at TEXT,
-    kickoff_at TEXT,
-    cashout_triggered_at TEXT,
-    cashout_price REAL,
-    cashout_pnl_usdc REAL,
-    cashout_threshold_used REAL,
-    cashout_order_id TEXT,
-    cashout_reason TEXT
-);
-"""
 
 
 def _iso(dt: datetime) -> str:
@@ -56,7 +31,7 @@ def _iso(dt: datetime) -> str:
 def db() -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA_SQL)
+    apply_betting_schema(conn)
     yield conn
     conn.close()
 
@@ -73,12 +48,17 @@ def _insert_bet(
     cur = db.execute(
         """
         INSERT INTO bet_ledger
-            (fixture_key, side_label, polymarket_token_id, fill_price,
-             fill_size_usdc, status, bet_kind, strategy_label, kickoff_at)
-        VALUES (?, ?, ?, ?, ?, 'filled', ?, ?, ?)
+            (proposed_at, fixture_key, market_type, side_label, polymarket_token_id,
+             model_prob, market_price_at_proposal, edge_pp, side, size_usdc,
+             fill_price, fill_size_usdc, status, mode, bet_kind, strategy_label, kickoff_at)
+        VALUES (?, ?, 'moneyline', ?, ?, 0.75, ?, 5.0, 'BUY', ?, ?, ?, 'filled', 'auto', ?, ?, ?)
         """,
-        ("crint-aaa-bbb-2026-05-28", "Team A", "tok-1", fill_price,
-         fill_size_usdc, bet_kind, strategy_label, kickoff_at),
+        (
+            datetime.now(timezone.utc).isoformat(),
+            "crint-aaa-bbb-2026-05-28", "Team A", "tok-1",
+            fill_price, fill_size_usdc, fill_price, fill_size_usdc,
+            bet_kind, strategy_label, kickoff_at,
+        ),
     )
     db.commit()
     return db.execute(
