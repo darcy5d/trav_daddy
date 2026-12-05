@@ -14,7 +14,7 @@ Key features:
 
 import logging
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Set, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -209,7 +209,7 @@ class TournamentTeamLearner:
                 1.0 if db_match else None,
                 'tournament_learning',
                 True, source_match.crex_id, source_match.series_id,
-                datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
+                datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat()
             ))
             
             conn.commit()

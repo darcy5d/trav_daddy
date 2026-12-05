@@ -21,7 +21,7 @@ sys.path.insert(0, str(project_root))
 from src.api.crex_scraper import CREXScraper
 from src.data.crex_team_directory import CREXTeamDirectoryScraper
 from src.data.database import get_connection
-from datetime import datetime
+from datetime import datetime, timezone
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
@@ -112,8 +112,8 @@ def main():
                 1.0 if db_match else None,
                 'comprehensive_directory',
                 variant.team_type in ('tournament', 'special'),  # Mark special teams as tournament-like
-                datetime.utcnow().isoformat(),
-                datetime.utcnow().isoformat()
+                datetime.now(timezone.utc).isoformat(),
+                datetime.now(timezone.utc).isoformat()
             ))
             
             populated_count += 1

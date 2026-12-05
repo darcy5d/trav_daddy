@@ -13,11 +13,11 @@ Key principles:
 import logging
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from src.api.crex_scraper import CREXScraper, CREXTeam
+    from src.api.crex_scraper import CREXMatch, CREXScraper, CREXTeam
 
 from src.data.database import get_connection
 
@@ -260,7 +260,7 @@ class CREXTeamVariantResolver:
                     variant.fkey, variant.full_name, variant.short_name,
                     variant.parent_team, variant.team_type, variant.gender,
                     db_team_id, db_team_name, confidence, 'directory',
-                    datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
+                    datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat()
                 ))
                 
                 populated_count += 1

@@ -98,8 +98,8 @@ def main() -> int:
             + ("  (identity fallback)" if params.nll_after == params.nll_before and params.a == 1.0 else "")
         )
 
-    from datetime import datetime
-    bundle.fit_at = datetime.utcnow().isoformat() + "Z"
+    from datetime import datetime, timezone
+    bundle.fit_at = datetime.now(timezone.utc).isoformat()
     bundle.save(args.output)
     logger.info(f"Saved calibration bundle to {args.output}")
 
