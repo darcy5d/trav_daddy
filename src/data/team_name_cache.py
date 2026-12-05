@@ -11,11 +11,11 @@ For backward compatibility during migration, this module wraps the new system.
 import logging
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from src.api.crex_scraper import CREXScraper, CREXTeam
+    from src.api.crex_scraper import CREXMatch, CREXScraper, CREXTeam
 
 from src.data.database import get_connection
 
@@ -372,8 +372,8 @@ class CREXTeamCache:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 fkey, gender, display_name, db_team_id, db_team_name,
-                confidence, source, datetime.utcnow().isoformat(),
-                datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
+                confidence, source, datetime.now(timezone.utc).isoformat(),
+                datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat()
             ))
             
             conn.commit()
@@ -392,7 +392,7 @@ class CREXTeamCache:
             db_team_name=db_team_name,
             match_confidence=confidence,
             source=source,
-            last_validated=datetime.utcnow()
+            last_validated=datetime.now(timezone.utc)
         )
     
     def _update_last_seen(self, fkey: str, gender: str):
@@ -405,7 +405,7 @@ class CREXTeamCache:
                 UPDATE crex_team_cache 
                 SET last_seen = ? 
                 WHERE fkey = ? AND gender = ?
-            """, (datetime.utcnow().isoformat(), fkey, gender))
+            """, (datetime.now(timezone.utc).isoformat(), fkey, gender))
             
             conn.commit()
             conn.close()
@@ -427,7 +427,7 @@ class CREXTeamCache:
                 UPDATE crex_team_cache 
                 SET last_seen = ? 
                 WHERE fkey IN ({placeholders}) AND gender = ?
-            """, [datetime.utcnow().isoformat()] + fkey_list + [gender])
+            """, [datetime.now(timezone.utc).isoformat()] + fkey_list + [gender])
             
             conn.commit()
             conn.close()

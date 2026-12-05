@@ -13,6 +13,7 @@ Run from project root:
 import logging
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Add project root to path
@@ -137,8 +138,8 @@ def main():
                 1.0 if db_match else None,
                 'direct_mapping',
                 True,  # Mark as tournament team
-                datetime.utcnow().isoformat(),
-                datetime.utcnow().isoformat()
+                datetime.now(timezone.utc).isoformat(),
+                datetime.now(timezone.utc).isoformat()
             ))
             
             applied_count += 1
@@ -158,7 +159,6 @@ def main():
         if applied_count > 0:
             print(f"\n🧪 TESTING DRAMATICALLY IMPROVED SCHEDULE...")
             
-            from src.api.crex_scraper import CREXScraper
             test_scraper = CREXScraper(request_delay=0.1)
             improved_matches = test_scraper.get_schedule(formats=['T20', 'ODI'])[:10]
             
@@ -205,5 +205,4 @@ def main():
 
 
 if __name__ == '__main__':
-    from datetime import datetime
     main()

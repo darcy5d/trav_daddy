@@ -6,9 +6,12 @@ Uses H2H data when ≥25 balls faced, otherwise falls back to ELO-based distribu
 """
 
 import logging
-from typing import Dict, Optional, Tuple, List
+from typing import Dict, Optional, Tuple, List, TYPE_CHECKING
 from dataclasses import dataclass
 import sqlite3
+
+if TYPE_CHECKING:
+    import numpy as np
 
 import sys
 from pathlib import Path

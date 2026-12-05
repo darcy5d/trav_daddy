@@ -2301,7 +2301,7 @@ def simulate_match():
                 toss_simulator = get_toss_simulator()
                 rates = toss_simulator.stats.get_decision_rates('T20', gender)
                 toss_field_prob = rates.get('field', 0.65)
-            except:
+            except Exception:
                 pass  # Use default
         
         # Select simulator for specified gender and format
@@ -2681,7 +2681,7 @@ def simulate_match_stream():
                     toss_simulator = get_toss_simulator()
                     rates = toss_simulator.stats.get_decision_rates('T20', gender)
                     toss_field_prob = rates.get('field', 0.65)
-                except:
+                except Exception:
                     pass
             
             # Select simulator for specified gender and format

@@ -121,7 +121,7 @@ def explore_matches():
                 today_matches.append(m)
             else:
                 past_matches.append(m)
-        except:
+        except Exception:
             pass
     
     print(f"\nT20 matches by date:")
@@ -194,7 +194,7 @@ def explore_current_matches():
             else:
                 future_count += 1
                 day_label = "FUTURE"
-        except:
+        except Exception:
             day_label = "UNKNOWN"
         
         print(f"  [{day_label}] {date_str} | {name[:50]} | Status: {status[:40]}")
@@ -240,7 +240,7 @@ def explore_series_info(series_id: str, series_name: str):
                 upcoming.append(m)
             else:
                 completed.append(m)
-        except:
+        except Exception:
             pass
     
     print(f"Completed: {len(completed)}")

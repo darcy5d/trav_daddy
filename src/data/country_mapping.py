@@ -230,7 +230,6 @@ CITY_TO_COUNTRY = {
     "Kidderminster": "England",
     "Leeds": "England",
     "Leicester": "England",
-    "Lincoln": "England",
     "Liverpool": "England",
     "London": "England",
     "Loughborough": "England",
@@ -598,7 +597,6 @@ CITY_TO_COUNTRY = {
     "Sector 26": "India",
     "Gurugram": "India",
     "BKC": "India",
-    "Thiruvananthapuram": "India",
     
     # Bhutan
     "Gelephu": "Bhutan",

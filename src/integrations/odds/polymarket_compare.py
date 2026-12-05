@@ -850,7 +850,7 @@ class PolymarketComparisonService:
             # we don't auto-map TMD outcomes; the UI shows the four
             # composite probs and the user manually picks.
             # Heuristic: substring match for team name + "& win/lose".
-            if norm_t1 and norm_t1 in norm_label:
+            if match_t1 and not match_t2:
                 if "win match" in norm_label or "match win" in norm_label:
                     if "win toss" in norm_label or "toss win" in norm_label:
                         return float(tmd.get("toss_team1_match_team1") or 0.0) * 100.0

@@ -2430,7 +2430,7 @@ class CREXScraper:
                 # Wait for squad section to load
                 try:
                     page.wait_for_selector('a[href*="/player/"]', timeout=10000)
-                except:
+                except Exception:
                     # New CREX live routes often expose squads under /match-details.
                     fallback_url = match_url.rstrip('/')
                     if not fallback_url.endswith('/match-details'):
@@ -2440,7 +2440,7 @@ class CREXScraper:
                         page.goto(fallback_url, wait_until='domcontentloaded', timeout=60000)
                         page.wait_for_timeout(2000)
                         page.wait_for_selector('a[href*=\"/player/\"]', timeout=10000)
-                    except:
+                    except Exception:
                         logger.warning("[PLAYWRIGHT] No player links found on page")
                         browser.close()
                         return None, None

@@ -122,7 +122,7 @@ def _model_info(keras_path: Path) -> Dict[str, Any]:
     return {
         "path": str(keras_path),
         "size_mb": round(stat.st_size / 1_048_576, 2),
-        "mtime_utc": datetime.utcfromtimestamp(stat.st_mtime).isoformat(),
+        "mtime_utc": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
     }
 
 

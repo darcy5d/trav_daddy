@@ -229,7 +229,7 @@ def fit_bundle_from_backtest(
       match_type, gender, sim_team1_win_prob, team1_won
     """
     import csv
-    from datetime import datetime
+    from datetime import datetime, timezone
 
     if bundle is None:
         bundle = CalibrationBundle()
@@ -258,5 +258,5 @@ def fit_bundle_from_backtest(
             f"nll {params.nll_before:.4f} -> {params.nll_after:.4f}"
         )
 
-    bundle.fit_at = datetime.utcnow().isoformat() + "Z"
+    bundle.fit_at = datetime.now(timezone.utc).isoformat()
     return bundle
