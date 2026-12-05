@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -52,12 +53,12 @@ def _safe(fn):
     return wrapper
 
 
-def _get_conn(conn: Optional[sqlite3.Connection] = None):
-    """Return (conn, own) — own=True means caller-allocated."""
+def _conn_ctx(conn: Optional[sqlite3.Connection] = None):
+    """Return a context manager yielding `conn` without closing caller-owned connections."""
     if conn is not None:
-        return conn, False
-    from src.data.database import get_connection
-    return get_connection(), True
+        return nullcontext(conn)
+    from src.data.database import get_db_connection
+    return get_db_connection()
 
 
 @_safe
@@ -80,8 +81,7 @@ def record_order_placed(
     if not polymarket_order_id:
         return
     now = _utc_now_iso()
-    c, own = _get_conn(conn)
-    try:
+    with _conn_ctx(conn) as c:
         c.execute(
             """
             INSERT OR IGNORE INTO order_history (
@@ -118,9 +118,6 @@ def record_order_placed(
             ),
         )
         c.commit()
-    finally:
-        if own:
-            c.close()
 
 
 @_safe
@@ -136,8 +133,7 @@ def record_order_filled(
     if not polymarket_order_id:
         return
     now = _utc_now_iso()
-    c, own = _get_conn(conn)
-    try:
+    with _conn_ctx(conn) as c:
         c.execute(
             """
             UPDATE order_history
@@ -156,9 +152,6 @@ def record_order_filled(
             ),
         )
         c.commit()
-    finally:
-        if own:
-            c.close()
 
 
 @_safe
@@ -172,8 +165,7 @@ def record_order_cancelled(
     if not polymarket_order_id:
         return
     now = _utc_now_iso()
-    c, own = _get_conn(conn)
-    try:
+    with _conn_ctx(conn) as c:
         c.execute(
             """
             UPDATE order_history
@@ -186,9 +178,6 @@ def record_order_cancelled(
             (reason, now, str(polymarket_order_id)),
         )
         c.commit()
-    finally:
-        if own:
-            c.close()
 
 
 @_safe
@@ -208,8 +197,7 @@ def record_order_replaced_by_reprice(
     if not old_order_id:
         return
     now = _utc_now_iso()
-    c, own = _get_conn(conn)
-    try:
+    with _conn_ctx(conn) as c:
         c.execute(
             """
             UPDATE order_history
@@ -223,9 +211,6 @@ def record_order_replaced_by_reprice(
             (reason, new_order_id, now, str(old_order_id)),
         )
         c.commit()
-    finally:
-        if own:
-            c.close()
 
 
 @_safe
@@ -245,8 +230,7 @@ def record_order_error(
     """Record an order-placement error. Creates a history row even when no oid was returned."""
     now = _utc_now_iso()
     oid = str(polymarket_order_id or f"error:{bet_id or '?'}:{now}")
-    c, own = _get_conn(conn)
-    try:
+    with _conn_ctx(conn) as c:
         c.execute(
             """
             INSERT OR IGNORE INTO order_history (
@@ -267,9 +251,6 @@ def record_order_error(
                 (f"{error_category}: {str(error_message)[:240]}", now, oid),
             )
         c.commit()
-    finally:
-        if own:
-            c.close()
 
 
 def lookup_bet_for_order(
@@ -286,8 +267,7 @@ def lookup_bet_for_order(
     """
     if not polymarket_order_id:
         return None
-    c, own = _get_conn(conn)
-    try:
+    with _conn_ctx(conn) as c:
         oid = str(polymarket_order_id)
         seen: set = set()
         for _ in range(max_depth):
@@ -312,15 +292,11 @@ def lookup_bet_for_order(
                 continue
             return d
         return None
-    finally:
-        if own:
-            c.close()
 
 
 def all_known_order_ids(conn: Optional[sqlite3.Connection] = None) -> set:
     """Every order id we have ever placed (history + live + ledger)."""
-    c, own = _get_conn(conn)
-    try:
+    with _conn_ctx(conn) as c:
         ids: set = set()
         try:
             ids.update(
@@ -341,6 +317,3 @@ def all_known_order_ids(conn: Optional[sqlite3.Connection] = None) -> set:
             ).fetchall()
         )
         return ids
-    finally:
-        if own:
-            c.close()

@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.data.venue_normalizer import venue_similarity, normalize_venue_name, get_canonical_venue_name
 from src.features.name_matcher import PlayerNameMatcher
 
@@ -670,54 +670,53 @@ class ESPNCricInfoScraper:
         if not venue:
             return None
         
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # Get venues with enough matches (T20 or ODI), ordered by match count
-        cursor.execute("""
-            SELECT v.venue_id, v.name, v.city, v.country, COUNT(*) as match_count
-            FROM venues v
-            JOIN matches m ON m.venue_id = v.venue_id
-            WHERE m.match_type IN ('T20', 'ODI') AND m.gender = ?
-            GROUP BY v.venue_id
-            HAVING COUNT(*) >= 3
-            ORDER BY match_count DESC
-        """, (gender,))
-        
-        db_venues = cursor.fetchall()
-        
-        best_match = None
-        best_score = 0.0
-        best_match_count = 0
-        
-        espn_venue_name = venue.name
-        names_to_try = [espn_venue_name, get_canonical_venue_name(espn_venue_name)]
-        if names_to_try[1] == names_to_try[0]:
-            names_to_try = [espn_venue_name]
-        
-        for try_name in names_to_try:
-            for row in db_venues:
-                db_name = row['name']
-                match_count = row['match_count']
-                score = max(
-                    venue_similarity(try_name, db_name),
-                    venue_similarity(try_name, get_canonical_venue_name(db_name) or db_name)
-                )
-                if venue.town and row['city'] and venue.town.lower() in (row['city'] or '').lower():
-                    score += 0.1
-                if score > best_score or (score == best_score and match_count > best_match_count):
-                    best_score = score
-                    best_match = (row['venue_id'], row['name'])
-                    best_match_count = match_count
-        
-        if best_match and best_score >= 0.7:
-            logger.info(f"Matched venue '{espn_venue_name}' to '{best_match[1]}' (score: {best_score:.2f})")
-            return best_match
-        
-        # Fallback: match against all venues (e.g. Uplands College with 0 matches)
-        cursor.execute("SELECT venue_id, name, city FROM venues WHERE country IS NOT NULL")
-        all_venues = cursor.fetchall()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Get venues with enough matches (T20 or ODI), ordered by match count
+            cursor.execute("""
+                SELECT v.venue_id, v.name, v.city, v.country, COUNT(*) as match_count
+                FROM venues v
+                JOIN matches m ON m.venue_id = v.venue_id
+                WHERE m.match_type IN ('T20', 'ODI') AND m.gender = ?
+                GROUP BY v.venue_id
+                HAVING COUNT(*) >= 3
+                ORDER BY match_count DESC
+            """, (gender,))
+            
+            db_venues = cursor.fetchall()
+            
+            best_match = None
+            best_score = 0.0
+            best_match_count = 0
+            
+            espn_venue_name = venue.name
+            names_to_try = [espn_venue_name, get_canonical_venue_name(espn_venue_name)]
+            if names_to_try[1] == names_to_try[0]:
+                names_to_try = [espn_venue_name]
+            
+            for try_name in names_to_try:
+                for row in db_venues:
+                    db_name = row['name']
+                    match_count = row['match_count']
+                    score = max(
+                        venue_similarity(try_name, db_name),
+                        venue_similarity(try_name, get_canonical_venue_name(db_name) or db_name)
+                    )
+                    if venue.town and row['city'] and venue.town.lower() in (row['city'] or '').lower():
+                        score += 0.1
+                    if score > best_score or (score == best_score and match_count > best_match_count):
+                        best_score = score
+                        best_match = (row['venue_id'], row['name'])
+                        best_match_count = match_count
+            
+            if best_match and best_score >= 0.7:
+                logger.info(f"Matched venue '{espn_venue_name}' to '{best_match[1]}' (score: {best_score:.2f})")
+                return best_match
+            
+            # Fallback: match against all venues (e.g. Uplands College with 0 matches)
+            cursor.execute("SELECT venue_id, name, city FROM venues WHERE country IS NOT NULL")
+            all_venues = cursor.fetchall()
         
         db_ids = {r['venue_id'] for r in db_venues}
         for try_name in names_to_try:
@@ -759,18 +758,17 @@ class ESPNCricInfoScraper:
         if not team:
             return None
         
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        cursor.execute("""
-            SELECT DISTINCT t.team_id, t.name
-            FROM teams t
-            JOIN matches m ON t.team_id IN (m.team1_id, m.team2_id)
-            WHERE m.match_type = 'T20' AND m.gender = ?
-        """, (gender,))
-        
-        db_teams = cursor.fetchall()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            cursor.execute("""
+                SELECT DISTINCT t.team_id, t.name
+                FROM teams t
+                JOIN matches m ON t.team_id IN (m.team1_id, m.team2_id)
+                WHERE m.match_type = 'T20' AND m.gender = ?
+            """, (gender,))
+            
+            db_teams = cursor.fetchall()
         
         espn_names = [team.long_name, team.name, team.abbreviation]
         

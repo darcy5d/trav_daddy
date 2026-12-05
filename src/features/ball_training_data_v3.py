@@ -43,7 +43,7 @@ from tqdm import tqdm
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.database import get_connection  # noqa: E402
+from src.data.database import get_db_connection  # noqa: E402
 from src.data.franchise_resolver import get_resolver  # noqa: E402
 from src.features.ball_training_data import (  # noqa: E402
     get_team_elo_at_date,
@@ -265,8 +265,7 @@ def build_ball_training_v3(config: BuildConfigV3) -> BuildResultV3:
 
     resolver = get_resolver()
 
-    conn = get_connection()
-    try:
+    with get_db_connection() as conn:
         cur = conn.cursor()
 
         team_lookup, player_lookup = _load_elo_lookups(cur, config.formats, config.gender)
@@ -583,5 +582,3 @@ def build_ball_training_v3(config: BuildConfigV3) -> BuildResultV3:
         for fmt, cnt in n_per_format.items():
             logger.info(f"  format {fmt}: {cnt:,} rows")
         return result
-    finally:
-        conn.close()

@@ -50,7 +50,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
 from src.integrations.polymarket.cashout import tiered_cashout_threshold
@@ -272,10 +272,9 @@ def main() -> int:
     ap.add_argument("--no-cache", action="store_true")
     args = ap.parse_args()
 
-    conn = get_connection()
-    kind = None if args.bet_kind == "both" else args.bet_kind
-    bets = _fetch_bets(conn, args.days, kind, args.min_stake)
-    conn.close()
+    with get_db_connection() as conn:
+        kind = None if args.bet_kind == "both" else args.bet_kind
+        bets = _fetch_bets(conn, args.days, kind, args.min_stake)
     if not bets:
         print("No held settled bets in window.")
         return 0

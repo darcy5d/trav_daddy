@@ -625,77 +625,75 @@ def load_team_from_db(
     
     Returns batting XI and bowling attack with their ELO ratings.
     """
-    from src.data.database import get_connection
+    from src.data.database import get_db_connection
     
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    # Get team ID
-    cursor.execute("SELECT team_id FROM teams WHERE name = ?", (team_name,))
-    row = cursor.fetchone()
-    if not row:
-        raise ValueError(f"Team '{team_name}' not found in database")
-    team_id = row['team_id']
-    
-    # Get ELO column names
-    batting_col = f'batting_elo_{format_type.lower()}_{gender}'
-    bowling_col = f'bowling_elo_{format_type.lower()}_{gender}'
-    
-    # Get top batters by batting ELO
-    cursor.execute(f"""
-        SELECT DISTINCT p.player_id, p.name, 
-               COALESCE(e.{batting_col}, 1500) as batting_elo,
-               COALESCE(e.{bowling_col}, 1500) as bowling_elo
-        FROM players p
-        JOIN player_match_stats pms ON p.player_id = pms.player_id
-        JOIN matches m ON pms.match_id = m.match_id
-        LEFT JOIN player_current_elo e ON p.player_id = e.player_id
-        WHERE m.match_type = ? AND m.gender = ?
-        AND (m.team1_id = ? OR m.team2_id = ?)
-        AND pms.runs_scored > 0
-        GROUP BY p.player_id
-        ORDER BY COALESCE(e.{batting_col}, 1500) DESC
-        LIMIT ?
-    """, (format_type, gender, team_id, team_id, n_batters))
-    
-    batters = [
-        Player(
-            player_id=row['player_id'],
-            name=row['name'],
-            batting_elo=row['batting_elo'],
-            bowling_elo=row['bowling_elo']
-        )
-        for row in cursor.fetchall()
-    ]
-    
-    # Get top bowlers by bowling ELO
-    cursor.execute(f"""
-        SELECT DISTINCT p.player_id, p.name,
-               COALESCE(e.{batting_col}, 1500) as batting_elo,
-               COALESCE(e.{bowling_col}, 1500) as bowling_elo
-        FROM players p
-        JOIN player_match_stats pms ON p.player_id = pms.player_id
-        JOIN matches m ON pms.match_id = m.match_id
-        LEFT JOIN player_current_elo e ON p.player_id = e.player_id
-        WHERE m.match_type = ? AND m.gender = ?
-        AND (m.team1_id = ? OR m.team2_id = ?)
-        AND pms.overs_bowled > 0
-        GROUP BY p.player_id
-        ORDER BY COALESCE(e.{bowling_col}, 1500) DESC
-        LIMIT ?
-    """, (format_type, gender, team_id, team_id, n_bowlers))
-    
-    bowlers = [
-        Player(
-            player_id=row['player_id'],
-            name=row['name'],
-            batting_elo=row['batting_elo'],
-            bowling_elo=row['bowling_elo']
-        )
-        for row in cursor.fetchall()
-    ]
-    
-    conn.close()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Get team ID
+        cursor.execute("SELECT team_id FROM teams WHERE name = ?", (team_name,))
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError(f"Team '{team_name}' not found in database")
+        team_id = row['team_id']
+        
+        # Get ELO column names
+        batting_col = f'batting_elo_{format_type.lower()}_{gender}'
+        bowling_col = f'bowling_elo_{format_type.lower()}_{gender}'
+        
+        # Get top batters by batting ELO
+        cursor.execute(f"""
+            SELECT DISTINCT p.player_id, p.name, 
+                   COALESCE(e.{batting_col}, 1500) as batting_elo,
+                   COALESCE(e.{bowling_col}, 1500) as bowling_elo
+            FROM players p
+            JOIN player_match_stats pms ON p.player_id = pms.player_id
+            JOIN matches m ON pms.match_id = m.match_id
+            LEFT JOIN player_current_elo e ON p.player_id = e.player_id
+            WHERE m.match_type = ? AND m.gender = ?
+            AND (m.team1_id = ? OR m.team2_id = ?)
+            AND pms.runs_scored > 0
+            GROUP BY p.player_id
+            ORDER BY COALESCE(e.{batting_col}, 1500) DESC
+            LIMIT ?
+        """, (format_type, gender, team_id, team_id, n_batters))
+        
+        batters = [
+            Player(
+                player_id=row['player_id'],
+                name=row['name'],
+                batting_elo=row['batting_elo'],
+                bowling_elo=row['bowling_elo']
+            )
+            for row in cursor.fetchall()
+        ]
+        
+        # Get top bowlers by bowling ELO
+        cursor.execute(f"""
+            SELECT DISTINCT p.player_id, p.name,
+                   COALESCE(e.{batting_col}, 1500) as batting_elo,
+                   COALESCE(e.{bowling_col}, 1500) as bowling_elo
+            FROM players p
+            JOIN player_match_stats pms ON p.player_id = pms.player_id
+            JOIN matches m ON pms.match_id = m.match_id
+            LEFT JOIN player_current_elo e ON p.player_id = e.player_id
+            WHERE m.match_type = ? AND m.gender = ?
+            AND (m.team1_id = ? OR m.team2_id = ?)
+            AND pms.overs_bowled > 0
+            GROUP BY p.player_id
+            ORDER BY COALESCE(e.{bowling_col}, 1500) DESC
+            LIMIT ?
+        """, (format_type, gender, team_id, team_id, n_bowlers))
+        
+        bowlers = [
+            Player(
+                player_id=row['player_id'],
+                name=row['name'],
+                batting_elo=row['batting_elo'],
+                bowling_elo=row['bowling_elo']
+            )
+            for row in cursor.fetchall()
+        ]
     
     # Pad if needed
     while len(batters) < n_batters:

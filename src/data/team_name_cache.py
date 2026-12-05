@@ -17,7 +17,7 @@ from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 if TYPE_CHECKING:
     from src.api.crex_scraper import CREXScraper, CREXTeam
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +53,10 @@ class CREXTeamCache:
     def _ensure_table_exists(self):
         """Ensure the cache table exists (handles schema migration)."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            # Test if table exists and has correct schema
-            cursor.execute("SELECT fkey, gender, display_name FROM crex_team_cache LIMIT 1")
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                # Test if table exists and has correct schema
+                cursor.execute("SELECT fkey, gender, display_name FROM crex_team_cache LIMIT 1")
         except sqlite3.OperationalError:
             # Table doesn't exist or has wrong schema - should be handled by schema migration
             logger.warning("crex_team_cache table not found - ensure database schema is up to date")
@@ -68,17 +67,16 @@ class CREXTeamCache:
             return None
             
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                SELECT display_name 
-                FROM crex_team_cache 
-                WHERE fkey = ? AND gender = ?
-            """, (fkey, gender))
-            
-            row = cursor.fetchone()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    SELECT display_name 
+                    FROM crex_team_cache 
+                    WHERE fkey = ? AND gender = ?
+                """, (fkey, gender))
+                
+                row = cursor.fetchone()
             
             if row:
                 # Update last_seen timestamp
@@ -97,18 +95,17 @@ class CREXTeamCache:
             return None
             
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                SELECT fkey, gender, display_name, db_team_id, db_team_name, 
-                       match_confidence, source, last_validated
-                FROM crex_team_cache 
-                WHERE fkey = ? AND gender = ?
-            """, (fkey, gender))
-            
-            row = cursor.fetchone()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    SELECT fkey, gender, display_name, db_team_id, db_team_name, 
+                           match_confidence, source, last_validated
+                    FROM crex_team_cache 
+                    WHERE fkey = ? AND gender = ?
+                """, (fkey, gender))
+                
+                row = cursor.fetchone()
             
             if row:
                 # Update last_seen timestamp
@@ -141,20 +138,19 @@ class CREXTeamCache:
             return results
         
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            # Batch query for existing cache entries
-            placeholders = ','.join(['?'] * len(fkey_list))
-            cursor.execute(f"""
-                SELECT fkey, gender, display_name, db_team_id, db_team_name, 
-                       match_confidence, source, last_validated
-                FROM crex_team_cache 
-                WHERE fkey IN ({placeholders}) AND gender = ?
-            """, fkey_list + [gender])
-            
-            rows = cursor.fetchall()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                # Batch query for existing cache entries
+                placeholders = ','.join(['?'] * len(fkey_list))
+                cursor.execute(f"""
+                    SELECT fkey, gender, display_name, db_team_id, db_team_name, 
+                           match_confidence, source, last_validated
+                    FROM crex_team_cache 
+                    WHERE fkey IN ({placeholders}) AND gender = ?
+                """, fkey_list + [gender])
+                
+                rows = cursor.fetchall()
             
             # Process cached results
             cached_fkeys = set()
@@ -252,29 +248,28 @@ class CREXTeamCache:
     def get_cache_stats(self) -> Dict:
         """Get cache statistics for monitoring and optimization."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                SELECT 
-                    COUNT(*) as total_entries,
-                    COUNT(CASE WHEN db_team_id IS NOT NULL THEN 1 END) as matched_entries,
-                    COUNT(CASE WHEN db_team_id IS NULL THEN 1 END) as unknown_entries,
-                    AVG(match_confidence) as avg_confidence,
-                    COUNT(DISTINCT source) as source_count
-                FROM crex_team_cache
-            """)
-            
-            row = cursor.fetchone()
-            
-            cursor.execute("""
-                SELECT source, COUNT(*) as count
-                FROM crex_team_cache  
-                GROUP BY source
-            """)
-            
-            sources = dict(cursor.fetchall())
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    SELECT 
+                        COUNT(*) as total_entries,
+                        COUNT(CASE WHEN db_team_id IS NOT NULL THEN 1 END) as matched_entries,
+                        COUNT(CASE WHEN db_team_id IS NULL THEN 1 END) as unknown_entries,
+                        AVG(match_confidence) as avg_confidence,
+                        COUNT(DISTINCT source) as source_count
+                    FROM crex_team_cache
+                """)
+                
+                row = cursor.fetchone()
+                
+                cursor.execute("""
+                    SELECT source, COUNT(*) as count
+                    FROM crex_team_cache  
+                    GROUP BY source
+                """)
+                
+                sources = dict(cursor.fetchall())
             
             if row:
                 total = row[0] or 0
@@ -296,19 +291,18 @@ class CREXTeamCache:
     def get_unknown_teams(self, limit: int = 50) -> List[Dict]:
         """Get list of teams with no database match (for manual review)."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                SELECT fkey, display_name, gender, source, last_seen
-                FROM crex_team_cache
-                WHERE db_team_id IS NULL
-                ORDER BY last_seen DESC
-                LIMIT ?
-            """, (limit,))
-            
-            rows = cursor.fetchall()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    SELECT fkey, display_name, gender, source, last_seen
+                    FROM crex_team_cache
+                    WHERE db_team_id IS NULL
+                    ORDER BY last_seen DESC
+                    LIMIT ?
+                """, (limit,))
+                
+                rows = cursor.fetchall()
             
             return [
                 {
@@ -328,24 +322,23 @@ class CREXTeamCache:
     def invalidate_team(self, fkey: str, gender: str = None):
         """Force re-validation on next lookup."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            if gender:
-                cursor.execute("""
-                    UPDATE crex_team_cache 
-                    SET last_validated = NULL 
-                    WHERE fkey = ? AND gender = ?
-                """, (fkey, gender))
-            else:
-                cursor.execute("""
-                    UPDATE crex_team_cache 
-                    SET last_validated = NULL 
-                    WHERE fkey = ?
-                """, (fkey,))
-            
-            conn.commit()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                if gender:
+                    cursor.execute("""
+                        UPDATE crex_team_cache 
+                        SET last_validated = NULL 
+                        WHERE fkey = ? AND gender = ?
+                    """, (fkey, gender))
+                else:
+                    cursor.execute("""
+                        UPDATE crex_team_cache 
+                        SET last_validated = NULL 
+                        WHERE fkey = ?
+                    """, (fkey,))
+                
+                conn.commit()
             
         except sqlite3.OperationalError as e:
             logger.debug(f"Cache invalidation failed: {e}")
@@ -362,22 +355,21 @@ class CREXTeamCache:
         confidence = 1.0 if db_match else None
         
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                INSERT OR REPLACE INTO crex_team_cache 
-                (fkey, gender, display_name, db_team_id, db_team_name, 
-                 match_confidence, source, last_validated, last_seen, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                fkey, gender, display_name, db_team_id, db_team_name,
-                confidence, source, datetime.utcnow().isoformat(),
-                datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
-            ))
-            
-            conn.commit()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    INSERT OR REPLACE INTO crex_team_cache 
+                    (fkey, gender, display_name, db_team_id, db_team_name, 
+                     match_confidence, source, last_validated, last_seen, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    fkey, gender, display_name, db_team_id, db_team_name,
+                    confidence, source, datetime.utcnow().isoformat(),
+                    datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
+                ))
+                
+                conn.commit()
             
             logger.debug(f"Cached team {fkey} -> {display_name} (db_match: {bool(db_match)})")
             
@@ -398,17 +390,16 @@ class CREXTeamCache:
     def _update_last_seen(self, fkey: str, gender: str):
         """Update last_seen timestamp for cache hit tracking."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                UPDATE crex_team_cache 
-                SET last_seen = ? 
-                WHERE fkey = ? AND gender = ?
-            """, (datetime.utcnow().isoformat(), fkey, gender))
-            
-            conn.commit()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    UPDATE crex_team_cache 
+                    SET last_seen = ? 
+                    WHERE fkey = ? AND gender = ?
+                """, (datetime.utcnow().isoformat(), fkey, gender))
+                
+                conn.commit()
             
         except sqlite3.OperationalError:
             pass  # Non-critical update
@@ -419,18 +410,17 @@ class CREXTeamCache:
             return
             
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            placeholders = ','.join(['?'] * len(fkey_list))
-            cursor.execute(f"""
-                UPDATE crex_team_cache 
-                SET last_seen = ? 
-                WHERE fkey IN ({placeholders}) AND gender = ?
-            """, [datetime.utcnow().isoformat()] + fkey_list + [gender])
-            
-            conn.commit()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                placeholders = ','.join(['?'] * len(fkey_list))
+                cursor.execute(f"""
+                    UPDATE crex_team_cache 
+                    SET last_seen = ? 
+                    WHERE fkey IN ({placeholders}) AND gender = ?
+                """, [datetime.utcnow().isoformat()] + fkey_list + [gender])
+                
+                conn.commit()
             
         except sqlite3.OperationalError:
             pass  # Non-critical update

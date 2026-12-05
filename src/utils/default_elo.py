@@ -64,13 +64,12 @@ def infer_default_elo(
     # 2. Look up opponent tier from DB if we have team_id
     if matched_opponent_team_id is not None:
         try:
-            from src.data.database import get_connection
+            from src.data.database import get_db_connection
 
-            conn = get_connection()
-            cur = conn.cursor()
-            cur.execute("SELECT tier FROM teams WHERE team_id = ?", (matched_opponent_team_id,))
-            row = cur.fetchone()
-            conn.close()
+            with get_db_connection() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT tier FROM teams WHERE team_id = ?", (matched_opponent_team_id,))
+                row = cur.fetchone()
             if row and row[0] is not None:
                 return infer_default_elo(
                     series_name=series_name,

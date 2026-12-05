@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -61,40 +61,42 @@ class PlayerNameMatcher:
         if self._initialized:
             return
         
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # Load players with T20 match history AND CREX-registered stubs that have
-        # no match history yet (new associate players scraped from CREX).
-        cursor.execute("""
-            SELECT DISTINCT 
-                p.player_id, 
-                p.name,
-                p.espn_player_id,
-                p.crex_player_id,
-                t.name as team_name,
-                m.gender
-            FROM players p
-            JOIN player_match_stats pms ON p.player_id = pms.player_id
-            JOIN teams t ON pms.team_id = t.team_id
-            JOIN matches m ON pms.match_id = m.match_id
-            WHERE m.match_type = 'T20'
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Load players with T20 match history AND CREX-registered stubs that have
+            # no match history yet (new associate players scraped from CREX).
+            cursor.execute("""
+                SELECT DISTINCT 
+                    p.player_id, 
+                    p.name,
+                    p.espn_player_id,
+                    p.crex_player_id,
+                    t.name as team_name,
+                    m.gender
+                FROM players p
+                JOIN player_match_stats pms ON p.player_id = pms.player_id
+                JOIN teams t ON pms.team_id = t.team_id
+                JOIN matches m ON pms.match_id = m.match_id
+                WHERE m.match_type = 'T20'
 
-            UNION
+                UNION
 
-            SELECT DISTINCT
-                p.player_id,
-                p.name,
-                p.espn_player_id,
-                p.crex_player_id,
-                p.country as team_name,
-                'male' as gender
-            FROM players p
-            WHERE p.crex_player_id IS NOT NULL
-              AND p.player_id NOT IN (SELECT DISTINCT player_id FROM player_match_stats)
-        """)
-        
-        for row in cursor.fetchall():
+                SELECT DISTINCT
+                    p.player_id,
+                    p.name,
+                    p.espn_player_id,
+                    p.crex_player_id,
+                    p.country as team_name,
+                    'male' as gender
+                FROM players p
+                WHERE p.crex_player_id IS NOT NULL
+                  AND p.player_id NOT IN (SELECT DISTINCT player_id FROM player_match_stats)
+            """)
+            
+            rows = cursor.fetchall()
+
+        for row in rows:
             player = {
                 'player_id': row['player_id'],
                 'name': row['name'],
@@ -119,7 +121,6 @@ class PlayerNameMatcher:
             if not any(p['player_id'] == player['player_id'] for p in self._team_players[team]):
                 self._team_players[team].append(player)
         
-        conn.close()
         self._initialized = True
         
         stub_count = sum(1 for p in self._player_cache.values() if p.get('crex_player_id'))

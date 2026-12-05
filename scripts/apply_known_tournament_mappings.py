@@ -20,7 +20,7 @@ project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
 from src.api.crex_scraper import CREXScraper
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
@@ -79,75 +79,74 @@ def main():
     
     try:
         scraper = CREXScraper(request_delay=0)  # No delay for direct application
-        conn = get_connection()
-        cursor = conn.cursor()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
         
-        applied_count = 0
-        already_known = 0
+            applied_count = 0
+            already_known = 0
         
-        for fkey, team_name in known_mappings.items():
-            # Check if already exists
-            cursor.execute("SELECT fkey FROM crex_team_variants WHERE fkey = ?", (fkey,))
-            if cursor.fetchone():
-                already_known += 1
-                continue
+            for fkey, team_name in known_mappings.items():
+                # Check if already exists
+                cursor.execute("SELECT fkey FROM crex_team_variants WHERE fkey = ?", (fkey,))
+                if cursor.fetchone():
+                    already_known += 1
+                    continue
             
-            # Determine team classification
-            team_name_lower = team_name.lower()
+                # Determine team classification
+                team_name_lower = team_name.lower()
             
-            if 'women' in team_name_lower:
-                team_type = 'women'
-                gender = 'female'
-                # Remove ' Women' to get parent team
-                parent_team = team_name.replace(' Women', '').replace('Women', '').strip()
-            elif team_name.endswith(' A') or ' A ' in team_name:
-                team_type = 'a-team'  
-                gender = 'male'
-                parent_team = team_name.replace(' A', '').strip()
-            elif any(word in team_name_lower for word in ['xi', 'eleven']):
-                team_type = 'special'
-                gender = 'male'
-                parent_team = team_name.replace(' XI', '').replace('XI', '').strip()
-            else:
-                team_type = 'tournament'  # New type for tournament-specific teams
-                gender = 'male'
-                parent_team = team_name
+                if 'women' in team_name_lower:
+                    team_type = 'women'
+                    gender = 'female'
+                    # Remove ' Women' to get parent team
+                    parent_team = team_name.replace(' Women', '').replace('Women', '').strip()
+                elif team_name.endswith(' A') or ' A ' in team_name:
+                    team_type = 'a-team'  
+                    gender = 'male'
+                    parent_team = team_name.replace(' A', '').strip()
+                elif any(word in team_name_lower for word in ['xi', 'eleven']):
+                    team_type = 'special'
+                    gender = 'male'
+                    parent_team = team_name.replace(' XI', '').replace('XI', '').strip()
+                else:
+                    team_type = 'tournament'  # New type for tournament-specific teams
+                    gender = 'male'
+                    parent_team = team_name
             
-            # Validate against database using existing pipeline
-            from src.api.crex_scraper import CREXTeam
-            temp_team = CREXTeam(
-                crex_id=fkey,
-                name=parent_team,  # Use parent for database lookup
-                abbreviation=fkey
-            )
+                # Validate against database using existing pipeline
+                from src.api.crex_scraper import CREXTeam
+                temp_team = CREXTeam(
+                    crex_id=fkey,
+                    name=parent_team,  # Use parent for database lookup
+                    abbreviation=fkey
+                )
             
-            db_match = scraper.match_team_to_db(temp_team, gender)
+                db_match = scraper.match_team_to_db(temp_team, gender)
             
-            # Store mapping
-            cursor.execute("""
-                INSERT OR REPLACE INTO crex_team_variants
-                (fkey, full_name, short_name, parent_team, team_type, gender,
-                 db_team_id, db_team_name, match_confidence, source,
-                 is_tournament_team, created_at, last_updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                fkey, team_name, fkey, parent_team, team_type, gender,
-                db_match[0] if db_match else None,
-                db_match[1] if db_match else None,
-                1.0 if db_match else None,
-                'direct_mapping',
-                True,  # Mark as tournament team
-                datetime.utcnow().isoformat(),
-                datetime.utcnow().isoformat()
-            ))
+                # Store mapping
+                cursor.execute("""
+                    INSERT OR REPLACE INTO crex_team_variants
+                    (fkey, full_name, short_name, parent_team, team_type, gender,
+                     db_team_id, db_team_name, match_confidence, source,
+                     is_tournament_team, created_at, last_updated)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    fkey, team_name, fkey, parent_team, team_type, gender,
+                    db_match[0] if db_match else None,
+                    db_match[1] if db_match else None,
+                    1.0 if db_match else None,
+                    'direct_mapping',
+                    True,  # Mark as tournament team
+                    datetime.utcnow().isoformat(),
+                    datetime.utcnow().isoformat()
+                ))
             
-            applied_count += 1
+                applied_count += 1
             
-            status = f"→ DB:{db_match[1]}" if db_match else "→ No DB match"
-            print(f"  ✅ {fkey}: {team_name} {status}")
+                status = f"→ DB:{db_match[1]}" if db_match else "→ No DB match"
+                print(f"  ✅ {fkey}: {team_name} {status}")
         
-        conn.commit()
-        conn.close()
+            conn.commit()
         
         print(f"\n📊 Application results:")
         print(f"  Applied: {applied_count} new mappings")

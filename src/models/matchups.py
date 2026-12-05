@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import DATABASE_PATH
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -93,33 +93,32 @@ class MatchupDatabase:
     
     def load_from_database(self):
         """Load all H2H matchup data from the deliveries table."""
-        conn = get_connection()
-        cursor = conn.cursor()
-        
         logger.info(f"Loading H2H matchups for {self.format_type} {self.gender}...")
         
-        # Query all batter vs bowler matchups
-        cursor.execute("""
-            SELECT 
-                d.batter_id,
-                d.bowler_id,
-                COUNT(*) as balls_faced,
-                SUM(d.runs_batter) as runs_scored,
-                SUM(CASE WHEN d.is_wicket = 1 THEN 1 ELSE 0 END) as dismissals,
-                SUM(CASE WHEN d.runs_batter = 0 AND d.is_wicket = 0 THEN 1 ELSE 0 END) as dots,
-                SUM(CASE WHEN d.runs_batter = 1 THEN 1 ELSE 0 END) as singles,
-                SUM(CASE WHEN d.runs_batter = 2 THEN 1 ELSE 0 END) as twos,
-                SUM(CASE WHEN d.runs_batter = 3 THEN 1 ELSE 0 END) as threes,
-                SUM(CASE WHEN d.runs_batter = 4 THEN 1 ELSE 0 END) as fours,
-                SUM(CASE WHEN d.runs_batter >= 6 THEN 1 ELSE 0 END) as sixes
-            FROM deliveries d
-            JOIN innings i ON d.innings_id = i.innings_id
-            JOIN matches m ON i.match_id = m.match_id
-            WHERE m.match_type = ? AND m.gender = ?
-            GROUP BY d.batter_id, d.bowler_id
-        """, (self.format_type, self.gender))
-        
-        rows = cursor.fetchall()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            # Query all batter vs bowler matchups
+            cursor.execute("""
+                SELECT 
+                    d.batter_id,
+                    d.bowler_id,
+                    COUNT(*) as balls_faced,
+                    SUM(d.runs_batter) as runs_scored,
+                    SUM(CASE WHEN d.is_wicket = 1 THEN 1 ELSE 0 END) as dismissals,
+                    SUM(CASE WHEN d.runs_batter = 0 AND d.is_wicket = 0 THEN 1 ELSE 0 END) as dots,
+                    SUM(CASE WHEN d.runs_batter = 1 THEN 1 ELSE 0 END) as singles,
+                    SUM(CASE WHEN d.runs_batter = 2 THEN 1 ELSE 0 END) as twos,
+                    SUM(CASE WHEN d.runs_batter = 3 THEN 1 ELSE 0 END) as threes,
+                    SUM(CASE WHEN d.runs_batter = 4 THEN 1 ELSE 0 END) as fours,
+                    SUM(CASE WHEN d.runs_batter >= 6 THEN 1 ELSE 0 END) as sixes
+                FROM deliveries d
+                JOIN innings i ON d.innings_id = i.innings_id
+                JOIN matches m ON i.match_id = m.match_id
+                WHERE m.match_type = ? AND m.gender = ?
+                GROUP BY d.batter_id, d.bowler_id
+            """, (self.format_type, self.gender))
+            
+            rows = cursor.fetchall()
         
         for row in rows:
             stats = MatchupStats(
@@ -138,7 +137,6 @@ class MatchupDatabase:
             
             self.matchups[(row['batter_id'], row['bowler_id'])] = stats
         
-        conn.close()
         self._loaded = True
         
         # Count how many have sufficient data
@@ -208,8 +206,6 @@ class MatchupDatabase:
         if not self._loaded:
             self.load_from_database()
         
-        conn = get_connection()
-        
         # Get player names
         sorted_matchups = sorted(
             self.matchups.values(),
@@ -218,15 +214,15 @@ class MatchupDatabase:
         )[:limit]
         
         results = []
-        for stats in sorted_matchups:
+        with get_db_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT name FROM players WHERE player_id = ?", (stats.batter_id,))
-            batter_name = cursor.fetchone()['name']
-            cursor.execute("SELECT name FROM players WHERE player_id = ?", (stats.bowler_id,))
-            bowler_name = cursor.fetchone()['name']
-            results.append((stats, batter_name, bowler_name))
+            for stats in sorted_matchups:
+                cursor.execute("SELECT name FROM players WHERE player_id = ?", (stats.batter_id,))
+                batter_name = cursor.fetchone()['name']
+                cursor.execute("SELECT name FROM players WHERE player_id = ?", (stats.bowler_id,))
+                bowler_name = cursor.fetchone()['name']
+                results.append((stats, batter_name, bowler_name))
         
-        conn.close()
         return results
     
     def get_bowlers_faced_by_batter(self, batter_id: int) -> List[MatchupStats]:

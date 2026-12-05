@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.data.venue_normalizer import venue_similarity, get_canonical_venue_name, normalize_venue_name as normalize_venue_global
 from src.features.name_matcher import PlayerNameMatcher
 
@@ -3031,27 +3031,26 @@ class CREXScraper:
         if not player_db_id:
             return None
         
-        conn = get_connection()
-        cursor = conn.cursor()
-        
         try:
-            # Query match_players + matches to find most recent team_id for this player
-            # We look at the most recent matches to determine current affiliation
-            cursor.execute("""
-                SELECT pms.team_id, t.name as team_name, COUNT(*) as match_count,
-                       MAX(m.date) as last_match_date
-                FROM player_match_stats pms
-                JOIN matches m ON m.match_id = pms.match_id
-                JOIN teams t ON t.team_id = pms.team_id
-                WHERE pms.player_id = ? 
-                  AND m.match_type = ? 
-                  AND m.gender = ?
-                GROUP BY pms.team_id
-                ORDER BY MAX(m.date) DESC, match_count DESC
-                LIMIT 1
-            """, (player_db_id, format_type, gender))
-            
-            result = cursor.fetchone()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                # Query match_players + matches to find most recent team_id for this player
+                # We look at the most recent matches to determine current affiliation
+                cursor.execute("""
+                    SELECT pms.team_id, t.name as team_name, COUNT(*) as match_count,
+                           MAX(m.date) as last_match_date
+                    FROM player_match_stats pms
+                    JOIN matches m ON m.match_id = pms.match_id
+                    JOIN teams t ON t.team_id = pms.team_id
+                    WHERE pms.player_id = ? 
+                      AND m.match_type = ? 
+                      AND m.gender = ?
+                    GROUP BY pms.team_id
+                    ORDER BY MAX(m.date) DESC, match_count DESC
+                    LIMIT 1
+                """, (player_db_id, format_type, gender))
+                
+                result = cursor.fetchone()
             
             if result:
                 return {
@@ -3065,8 +3064,6 @@ class CREXScraper:
         except Exception as e:
             logger.error(f"Error getting player team affiliation for player_id={player_db_id}: {e}")
             return None
-        finally:
-            conn.close()
     
     def get_squad_team_affiliations(self, players: List[CREXPlayer], format_type: str = 'T20',
                                      gender: str = 'male') -> Dict[int, int]:
@@ -3132,11 +3129,10 @@ class CREXScraper:
         total_matched = sum(affiliations.values())
         
         # Get team name
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("SELECT name FROM teams WHERE team_id = ?", (best_team_id,))
-        result = cursor.fetchone()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT name FROM teams WHERE team_id = ?", (best_team_id,))
+            result = cursor.fetchone()
         
         team_name = result['name'] if result else f"Team {best_team_id}"
         
@@ -3169,91 +3165,89 @@ class CREXScraper:
         if not venue:
             return None
         
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # Get venues with enough matches (T20 or ODI), ordered by match count
-        cursor.execute("""
-            SELECT v.venue_id, v.name, v.city, v.country, COUNT(*) as match_count
-            FROM venues v
-            JOIN matches m ON m.venue_id = v.venue_id
-            WHERE m.match_type IN ('T20', 'ODI') AND m.gender = ?
-            GROUP BY v.venue_id
-            HAVING COUNT(*) >= 3
-            ORDER BY match_count DESC
-        """, (gender,))
-        
-        db_venues = cursor.fetchall()
-        
-        # Clean venue name - strip common sponsor prefixes and suffixes
-        def local_normalize_venue_name(name: str) -> str:
-            if not name:
-                return ""
-            # Strip common sponsor/naming prefixes (2-3 letter codes often sponsors)
-            # E.g., "AM Gelephu" -> "Gelephu", "JW Marriott Stadium" -> "Marriott Stadium"
-            cleaned = re.sub(r'^[A-Z]{1,3}\s+', '', name.strip())
-            # Also strip "The " prefix
-            cleaned = re.sub(r'^The\s+', '', cleaned, flags=re.I)
-            # Remove trailing notes like "Team Form" or "YouTube" that CREX sometimes includes
-            cleaned = re.sub(r'\s+Team Form$', '', cleaned, flags=re.I)
-            cleaned = re.sub(r'\s+YouTube$', '', cleaned, flags=re.I)
-            cleaned = re.sub(r'\s+Hotstar$', '', cleaned, flags=re.I)
-            cleaned = re.sub(r'\s+Live$', '', cleaned, flags=re.I)
-            return cleaned
-        
-        venue_name_clean = local_normalize_venue_name(venue.name)
-        
-        # Try canonical alias lookup first (e.g., "Optus Stadium" -> "Perth Stadium")
-        canonical_name = get_canonical_venue_name(venue.name)
-        canonical_clean = get_canonical_venue_name(venue_name_clean)
-        
-        # Create list of names to try matching
-        names_to_try = [venue.name]
-        if venue_name_clean != venue.name:
-            names_to_try.append(venue_name_clean)
-        if canonical_name != venue.name:
-            names_to_try.append(canonical_name)
-        if canonical_clean != venue_name_clean and canonical_clean not in names_to_try:
-            names_to_try.append(canonical_clean)
-        
-        best_match = None
-        best_score = 0.0
-        
-        for try_name in names_to_try:
-            for row in db_venues:
-                db_name = row['name']
-                db_name_clean = local_normalize_venue_name(db_name)
-                
-                # Try both original and cleaned names
-                score1 = venue_similarity(try_name, db_name)
-                score2 = venue_similarity(try_name, db_name_clean)
-                # Also try matching against the database name's canonical form
-                db_canonical = get_canonical_venue_name(db_name)
-                score3 = venue_similarity(try_name, db_canonical) if db_canonical != db_name else 0
-                score = max(score1, score2, score3)
-                
-                # Boost score if city matches
-                if venue.city and row['city']:
-                    if venue.city.lower() in row['city'].lower():
-                        score += 0.1
-                
-                if score > best_score:
-                    best_score = score
-                    best_match = (row['venue_id'], row['name'])
-        
-        if best_match and best_score >= 0.7:
-            conn.close()
-            logger.info(f"Matched venue '{venue.name}' to '{best_match[1]}' (score: {best_score:.2f})")
-            return best_match
-        
-        # Fallback: match against all venues (including those with 0 matches, e.g. Uplands College)
-        cursor.execute("""
-            SELECT venue_id, name, city, country FROM venues
-            WHERE country IS NOT NULL
-            ORDER BY name
-        """)
-        all_venues = cursor.fetchall()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Get venues with enough matches (T20 or ODI), ordered by match count
+            cursor.execute("""
+                SELECT v.venue_id, v.name, v.city, v.country, COUNT(*) as match_count
+                FROM venues v
+                JOIN matches m ON m.venue_id = v.venue_id
+                WHERE m.match_type IN ('T20', 'ODI') AND m.gender = ?
+                GROUP BY v.venue_id
+                HAVING COUNT(*) >= 3
+                ORDER BY match_count DESC
+            """, (gender,))
+            
+            db_venues = cursor.fetchall()
+            
+            # Clean venue name - strip common sponsor prefixes and suffixes
+            def local_normalize_venue_name(name: str) -> str:
+                if not name:
+                    return ""
+                # Strip common sponsor/naming prefixes (2-3 letter codes often sponsors)
+                # E.g., "AM Gelephu" -> "Gelephu", "JW Marriott Stadium" -> "Marriott Stadium"
+                cleaned = re.sub(r'^[A-Z]{1,3}\s+', '', name.strip())
+                # Also strip "The " prefix
+                cleaned = re.sub(r'^The\s+', '', cleaned, flags=re.I)
+                # Remove trailing notes like "Team Form" or "YouTube" that CREX sometimes includes
+                cleaned = re.sub(r'\s+Team Form$', '', cleaned, flags=re.I)
+                cleaned = re.sub(r'\s+YouTube$', '', cleaned, flags=re.I)
+                cleaned = re.sub(r'\s+Hotstar$', '', cleaned, flags=re.I)
+                cleaned = re.sub(r'\s+Live$', '', cleaned, flags=re.I)
+                return cleaned
+            
+            venue_name_clean = local_normalize_venue_name(venue.name)
+            
+            # Try canonical alias lookup first (e.g., "Optus Stadium" -> "Perth Stadium")
+            canonical_name = get_canonical_venue_name(venue.name)
+            canonical_clean = get_canonical_venue_name(venue_name_clean)
+            
+            # Create list of names to try matching
+            names_to_try = [venue.name]
+            if venue_name_clean != venue.name:
+                names_to_try.append(venue_name_clean)
+            if canonical_name != venue.name:
+                names_to_try.append(canonical_name)
+            if canonical_clean != venue_name_clean and canonical_clean not in names_to_try:
+                names_to_try.append(canonical_clean)
+            
+            best_match = None
+            best_score = 0.0
+            
+            for try_name in names_to_try:
+                for row in db_venues:
+                    db_name = row['name']
+                    db_name_clean = local_normalize_venue_name(db_name)
+                    
+                    # Try both original and cleaned names
+                    score1 = venue_similarity(try_name, db_name)
+                    score2 = venue_similarity(try_name, db_name_clean)
+                    # Also try matching against the database name's canonical form
+                    db_canonical = get_canonical_venue_name(db_name)
+                    score3 = venue_similarity(try_name, db_canonical) if db_canonical != db_name else 0
+                    score = max(score1, score2, score3)
+                    
+                    # Boost score if city matches
+                    if venue.city and row['city']:
+                        if venue.city.lower() in row['city'].lower():
+                            score += 0.1
+                    
+                    if score > best_score:
+                        best_score = score
+                        best_match = (row['venue_id'], row['name'])
+            
+            if best_match and best_score >= 0.7:
+                logger.info(f"Matched venue '{venue.name}' to '{best_match[1]}' (score: {best_score:.2f})")
+                return best_match
+            
+            # Fallback: match against all venues (including those with 0 matches, e.g. Uplands College)
+            cursor.execute("""
+                SELECT venue_id, name, city, country FROM venues
+                WHERE country IS NOT NULL
+                ORDER BY name
+            """)
+            all_venues = cursor.fetchall()
         
         for try_name in names_to_try:
             for row in all_venues:
@@ -3327,19 +3321,18 @@ class CREXScraper:
         if not team:
             return None
         
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # Pass 1: Teams with T20 match history (most reliable)
-        cursor.execute("""
-            SELECT DISTINCT t.team_id, t.name
-            FROM teams t
-            JOIN matches m ON t.team_id IN (m.team1_id, m.team2_id)
-            WHERE m.match_type = 'T20' AND m.gender = ?
-        """, (gender,))
-        
-        db_teams = cursor.fetchall()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Pass 1: Teams with T20 match history (most reliable)
+            cursor.execute("""
+                SELECT DISTINCT t.team_id, t.name
+                FROM teams t
+                JOIN matches m ON t.team_id IN (m.team1_id, m.team2_id)
+                WHERE m.match_type = 'T20' AND m.gender = ?
+            """, (gender,))
+            
+            db_teams = cursor.fetchall()
         
         team_names = [team.name, team.abbreviation]
         
@@ -3594,11 +3587,10 @@ class CREXScraper:
         
         # Pass 2: Fall back to ALL teams in DB (catches manually-inserted teams)
         logger.info(f"[TEAM MATCH] Pass 1 failed for '{team.name}', trying all teams (pass 2)...")
-        conn2 = get_connection()
-        cursor2 = conn2.cursor()
-        cursor2.execute("SELECT team_id, name FROM teams")
-        all_teams = cursor2.fetchall()
-        conn2.close()
+        with get_db_connection() as conn2:
+            cursor2 = conn2.cursor()
+            cursor2.execute("SELECT team_id, name FROM teams")
+            all_teams = cursor2.fetchall()
         
         from config import KNOWN_ICC_TEAMS
         
@@ -3653,47 +3645,45 @@ class CREXScraper:
                 f"Auto-creating '{canonical_name}' with tier={icc_info['tier']}."
             )
             
-            conn3 = get_connection()
-            cursor3 = conn3.cursor()
-            try:
-                cursor3.execute("""
-                    INSERT INTO teams (name, country_code, is_international, team_type, tier, tier_notes)
-                    VALUES (?, ?, 1, ?, ?, ?)
-                """, (
-                    canonical_name,
-                    canonical_name[:3].upper(),
-                    icc_info['team_type'],
-                    icc_info['tier'],
-                    f"Auto-created by ICC safety net (was missing from database)"
-                ))
-                new_team_id = cursor3.lastrowid
-                
-                # Insert default ELO
-                elo_col = f'default_elo_t20_{gender}'
-                default_elo = icc_info.get(elo_col, 1500.0)
-                cursor3.execute("""
-                    INSERT INTO team_current_elo (team_id, elo_t20_male, elo_odi_male)
-                    VALUES (?, ?, ?)
-                """, (new_team_id, icc_info.get('default_elo_t20_male', 1500.0),
-                      icc_info.get('default_elo_odi_male', 1450.0)))
-                
-                conn3.commit()
-                warn_msg = (
-                    f"'{canonical_name}' was not in the database and was auto-created "
-                    f"with estimated ELO {icc_info.get('default_elo_t20_male', 1500.0):.0f} (tier {icc_info['tier']}). "
-                    f"Prediction reliability may be reduced."
-                )
-                if icc_info.get('note'):
-                    warn_msg += f" Note: {icc_info['note']}"
-                logger.warning(f"[ICC SAFETY NET] Created team '{canonical_name}' (id={new_team_id}, "
-                               f"tier={icc_info['tier']}, T20m ELO={icc_info.get('default_elo_t20_male', 1500.0)})")
-                self._warnings.append(warn_msg)
-                return (new_team_id, canonical_name)
-            except Exception as e:
-                logger.error(f"[ICC SAFETY NET] Failed to auto-create team '{canonical_name}': {e}")
-                conn3.rollback()
-            finally:
-                conn3.close()
+            with get_db_connection() as conn3:
+                cursor3 = conn3.cursor()
+                try:
+                    cursor3.execute("""
+                        INSERT INTO teams (name, country_code, is_international, team_type, tier, tier_notes)
+                        VALUES (?, ?, 1, ?, ?, ?)
+                    """, (
+                        canonical_name,
+                        canonical_name[:3].upper(),
+                        icc_info['team_type'],
+                        icc_info['tier'],
+                        f"Auto-created by ICC safety net (was missing from database)"
+                    ))
+                    new_team_id = cursor3.lastrowid
+                    
+                    # Insert default ELO
+                    elo_col = f'default_elo_t20_{gender}'
+                    default_elo = icc_info.get(elo_col, 1500.0)
+                    cursor3.execute("""
+                        INSERT INTO team_current_elo (team_id, elo_t20_male, elo_odi_male)
+                        VALUES (?, ?, ?)
+                    """, (new_team_id, icc_info.get('default_elo_t20_male', 1500.0),
+                          icc_info.get('default_elo_odi_male', 1450.0)))
+                    
+                    conn3.commit()
+                    warn_msg = (
+                        f"'{canonical_name}' was not in the database and was auto-created "
+                        f"with estimated ELO {icc_info.get('default_elo_t20_male', 1500.0):.0f} (tier {icc_info['tier']}). "
+                        f"Prediction reliability may be reduced."
+                    )
+                    if icc_info.get('note'):
+                        warn_msg += f" Note: {icc_info['note']}"
+                    logger.warning(f"[ICC SAFETY NET] Created team '{canonical_name}' (id={new_team_id}, "
+                                   f"tier={icc_info['tier']}, T20m ELO={icc_info.get('default_elo_t20_male', 1500.0)})")
+                    self._warnings.append(warn_msg)
+                    return (new_team_id, canonical_name)
+                except Exception as e:
+                    logger.error(f"[ICC SAFETY NET] Failed to auto-create team '{canonical_name}': {e}")
+                    conn3.rollback()
         
         warn_msg = (
             f"'{team.name}' could not be matched to any team in the database. "
@@ -3737,18 +3727,17 @@ class CREXScraper:
                 return _team_elo
             elo_col = f'elo_t20_{gender}'
             try:
-                conn = get_connection()
-                cur = conn.cursor()
-                cur.execute(
-                    f"SELECT COALESCE(tce.{elo_col}, 1500) "
-                    f"FROM team_current_elo tce "
-                    f"JOIN teams t ON tce.team_id = t.team_id "
-                    f"WHERE t.name = ?",
-                    (db_team_name,)
-                )
-                row = cur.fetchone()
-                _team_elo = float(row[0]) if row else 1500.0
-                conn.close()
+                with get_db_connection() as conn:
+                    cur = conn.cursor()
+                    cur.execute(
+                        f"SELECT COALESCE(tce.{elo_col}, 1500) "
+                        f"FROM team_current_elo tce "
+                        f"JOIN teams t ON tce.team_id = t.team_id "
+                        f"WHERE t.name = ?",
+                        (db_team_name,)
+                    )
+                    row = cur.fetchone()
+                    _team_elo = float(row[0]) if row else 1500.0
             except Exception as exc:
                 logger.warning(f"[STUB] Could not fetch team ELO for '{db_team_name}': {exc}")
                 _team_elo = 1500.0
@@ -3787,14 +3776,13 @@ class CREXScraper:
                 # Persist crex_id → player_id link so future scrapes skip fuzzy matching
                 if player.crex_id and result.method != 'crex_id':
                     try:
-                        conn = get_connection()
-                        conn.execute(
-                            "UPDATE players SET crex_player_id = ?, updated_at = CURRENT_TIMESTAMP "
-                            "WHERE player_id = ? AND crex_player_id IS NULL",
-                            (player.crex_id, result.player_id)
-                        )
-                        conn.commit()
-                        conn.close()
+                        with get_db_connection() as conn:
+                            conn.execute(
+                                "UPDATE players SET crex_player_id = ?, updated_at = CURRENT_TIMESTAMP "
+                                "WHERE player_id = ? AND crex_player_id IS NULL",
+                                (player.crex_id, result.player_id)
+                            )
+                            conn.commit()
                         # Update in-memory cache so subsequent players in this session benefit
                         cache_entry = self._name_matcher._player_cache.get(result.player_id, {})
                         cache_entry['crex_player_id'] = player.crex_id
@@ -3815,25 +3803,24 @@ class CREXScraper:
                         elo_bowl = f'bowling_elo_t20_{gender}'
                         elo_ovr  = f'overall_elo_t20_{gender}'
 
-                        conn = get_connection()
-                        cur = conn.cursor()
+                        with get_db_connection() as conn:
+                            cur = conn.cursor()
 
-                        cur.execute(
-                            "INSERT INTO players (name, country, crex_player_id, is_active) "
-                            "VALUES (?, ?, ?, 1)",
-                            (player.name, db_team_name, player.crex_id)
-                        )
-                        new_id = cur.lastrowid
+                            cur.execute(
+                                "INSERT INTO players (name, country, crex_player_id, is_active) "
+                                "VALUES (?, ?, ?, 1)",
+                                (player.name, db_team_name, player.crex_id)
+                            )
+                            new_id = cur.lastrowid
 
-                        cur.execute(
-                            f"INSERT INTO player_current_elo "
-                            f"    (player_id, {elo_bat}, {elo_bowl}, {elo_ovr}) "
-                            f"VALUES (?, ?, ?, ?)",
-                            (new_id, team_elo, team_elo, team_elo)
-                        )
+                            cur.execute(
+                                f"INSERT INTO player_current_elo "
+                                f"    (player_id, {elo_bat}, {elo_bowl}, {elo_ovr}) "
+                                f"VALUES (?, ?, ?, ?)",
+                                (new_id, team_elo, team_elo, team_elo)
+                            )
 
-                        conn.commit()
-                        conn.close()
+                            conn.commit()
 
                         player.db_player_id = new_id
                         new_stubs += 1

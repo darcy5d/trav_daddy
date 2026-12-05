@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 if TYPE_CHECKING:
     from src.api.crex_scraper import CREXScraper, CREXTeam
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -58,10 +58,9 @@ class CREXTeamVariantResolver:
     def _ensure_table_exists(self):
         """Ensure the team variants table exists."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            cursor.execute("SELECT fkey FROM crex_team_variants LIMIT 1")
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("SELECT fkey FROM crex_team_variants LIMIT 1")
         except sqlite3.OperationalError:
             logger.warning("crex_team_variants table not found - run migration script")
     
@@ -80,31 +79,30 @@ class CREXTeamVariantResolver:
             return None
         
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            # Look up variant in database (includes both directory and tournament teams)
-            if gender:
-                cursor.execute("""
-                    SELECT fkey, full_name, parent_team, team_type, gender,
-                           db_team_id, db_team_name, match_confidence,
-                           COALESCE(is_tournament_team, FALSE) as is_tournament
-                    FROM crex_team_variants
-                    WHERE fkey = ? AND gender = ?
-                """, (fkey, gender))
-            else:
-                cursor.execute("""
-                    SELECT fkey, full_name, parent_team, team_type, gender,
-                           db_team_id, db_team_name, match_confidence,
-                           COALESCE(is_tournament_team, FALSE) as is_tournament
-                    FROM crex_team_variants
-                    WHERE fkey = ?
-                    ORDER BY CASE WHEN gender = 'male' THEN 1 ELSE 2 END
-                    LIMIT 1
-                """, (fkey,))
-            
-            row = cursor.fetchone()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                # Look up variant in database (includes both directory and tournament teams)
+                if gender:
+                    cursor.execute("""
+                        SELECT fkey, full_name, parent_team, team_type, gender,
+                               db_team_id, db_team_name, match_confidence,
+                               COALESCE(is_tournament_team, FALSE) as is_tournament
+                        FROM crex_team_variants
+                        WHERE fkey = ? AND gender = ?
+                    """, (fkey, gender))
+                else:
+                    cursor.execute("""
+                        SELECT fkey, full_name, parent_team, team_type, gender,
+                               db_team_id, db_team_name, match_confidence,
+                               COALESCE(is_tournament_team, FALSE) as is_tournament
+                        FROM crex_team_variants
+                        WHERE fkey = ?
+                        ORDER BY CASE WHEN gender = 'male' THEN 1 ELSE 2 END
+                        LIMIT 1
+                    """, (fkey,))
+                
+                row = cursor.fetchone()
             
             if row:
                 return TeamVariantResult(
@@ -167,21 +165,20 @@ class CREXTeamVariantResolver:
             return results
         
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            # Batch query with gender preference
-            placeholders = ','.join(['?'] * len(fkeys))
-            cursor.execute(f"""
-                SELECT fkey, full_name, parent_team, team_type, gender,
-                       db_team_id, db_team_name, match_confidence
-                FROM crex_team_variants
-                WHERE fkey IN ({placeholders})
-                ORDER BY fkey, CASE WHEN gender = ? THEN 1 ELSE 2 END
-            """, fkeys + [gender])
-            
-            rows = cursor.fetchall()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                # Batch query with gender preference
+                placeholders = ','.join(['?'] * len(fkeys))
+                cursor.execute(f"""
+                    SELECT fkey, full_name, parent_team, team_type, gender,
+                           db_team_id, db_team_name, match_confidence
+                    FROM crex_team_variants
+                    WHERE fkey IN ({placeholders})
+                    ORDER BY fkey, CASE WHEN gender = ? THEN 1 ELSE 2 END
+                """, fkeys + [gender])
+                
+                rows = cursor.fetchall()
             
             # Process results, taking first match per fkey (gender-preferred)
             seen_fkeys = set()
@@ -228,55 +225,52 @@ class CREXTeamVariantResolver:
         
         # Validate each variant against database and populate
         populated_count = 0
-        conn = get_connection()
-        
-        try:
-            cursor = conn.cursor()
-            
-            for variant in variants:
-                # Create temporary team for database validation
-                from src.api.crex_scraper import CREXTeam
-                temp_team = CREXTeam(
-                    crex_id=variant.fkey,
-                    name=variant.parent_team,  # Use parent for database lookup
-                    abbreviation=variant.fkey
-                )
+        with get_db_connection() as conn:
+            try:
+                cursor = conn.cursor()
                 
-                # Validate through existing pipeline
-                db_match = scraper.match_team_to_db(temp_team, variant.gender)
+                for variant in variants:
+                    # Create temporary team for database validation
+                    from src.api.crex_scraper import CREXTeam
+                    temp_team = CREXTeam(
+                        crex_id=variant.fkey,
+                        name=variant.parent_team,  # Use parent for database lookup
+                        abbreviation=variant.fkey
+                    )
+                    
+                    # Validate through existing pipeline
+                    db_match = scraper.match_team_to_db(temp_team, variant.gender)
+                    
+                    # Store variant with validation results  
+                    db_team_id = db_match[0] if db_match else None
+                    db_team_name = db_match[1] if db_match else None
+                    confidence = 1.0 if db_match else None
+                    
+                    cursor.execute("""
+                        INSERT OR REPLACE INTO crex_team_variants
+                        (fkey, full_name, short_name, parent_team, team_type, gender,
+                         db_team_id, db_team_name, match_confidence, source, 
+                         created_at, last_updated)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        variant.fkey, variant.full_name, variant.short_name,
+                        variant.parent_team, variant.team_type, variant.gender,
+                        db_team_id, db_team_name, confidence, 'directory',
+                        datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
+                    ))
+                    
+                    populated_count += 1
+                    
+                    if db_match:
+                        logger.debug(f"✅ {variant.fkey}: {variant.full_name} → DB:{db_team_name}")
+                    else:
+                        logger.debug(f"⚠️ {variant.fkey}: {variant.full_name} → No DB match (parent: {variant.parent_team})")
                 
-                # Store variant with validation results  
-                db_team_id = db_match[0] if db_match else None
-                db_team_name = db_match[1] if db_match else None
-                confidence = 1.0 if db_match else None
+                conn.commit()
                 
-                cursor.execute("""
-                    INSERT OR REPLACE INTO crex_team_variants
-                    (fkey, full_name, short_name, parent_team, team_type, gender,
-                     db_team_id, db_team_name, match_confidence, source, 
-                     created_at, last_updated)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    variant.fkey, variant.full_name, variant.short_name,
-                    variant.parent_team, variant.team_type, variant.gender,
-                    db_team_id, db_team_name, confidence, 'directory',
-                    datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
-                ))
-                
-                populated_count += 1
-                
-                if db_match:
-                    logger.debug(f"✅ {variant.fkey}: {variant.full_name} → DB:{db_team_name}")
-                else:
-                    logger.debug(f"⚠️ {variant.fkey}: {variant.full_name} → No DB match (parent: {variant.parent_team})")
-            
-            conn.commit()
-            
-        except Exception as e:
-            logger.error(f"Failed to populate variants: {e}")
-            conn.rollback()
-        finally:
-            conn.close()
+            except Exception as e:
+                logger.error(f"Failed to populate variants: {e}")
+                conn.rollback()
         
         logger.info(f"Populated {populated_count} team variants")
         return populated_count
@@ -284,43 +278,41 @@ class CREXTeamVariantResolver:
     def get_variant_stats(self) -> Dict:
         """Get statistics about team variant coverage and database matches."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                SELECT 
-                    team_type,
-                    COUNT(*) as total,
-                    COUNT(CASE WHEN db_team_id IS NOT NULL THEN 1 END) as matched,
-                    COUNT(CASE WHEN db_team_id IS NULL THEN 1 END) as unmatched
-                FROM crex_team_variants
-                GROUP BY team_type
-                ORDER BY total DESC
-            """)
-            
-            type_stats = {}
-            for row in cursor.fetchall():
-                type_stats[row[0]] = {
-                    'total': row[1],
-                    'matched': row[2],
-                    'unmatched': row[3],
-                    'match_rate': (row[2] / row[1] * 100) if row[1] > 0 else 0
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    SELECT 
+                        team_type,
+                        COUNT(*) as total,
+                        COUNT(CASE WHEN db_team_id IS NOT NULL THEN 1 END) as matched,
+                        COUNT(CASE WHEN db_team_id IS NULL THEN 1 END) as unmatched
+                    FROM crex_team_variants
+                    GROUP BY team_type
+                    ORDER BY total DESC
+                """)
+                
+                type_stats = {}
+                for row in cursor.fetchall():
+                    type_stats[row[0]] = {
+                        'total': row[1],
+                        'matched': row[2],
+                        'unmatched': row[3],
+                        'match_rate': (row[2] / row[1] * 100) if row[1] > 0 else 0
+                    }
+                
+                cursor.execute("""
+                    SELECT COUNT(*) as total_variants,
+                           COUNT(CASE WHEN db_team_id IS NOT NULL THEN 1 END) as total_matched
+                    FROM crex_team_variants
+                """)
+                
+                row = cursor.fetchone()
+                overall = {
+                    'total_variants': row[0],
+                    'total_matched': row[1],
+                    'overall_match_rate': (row[1] / row[0] * 100) if row[0] > 0 else 0
                 }
-            
-            cursor.execute("""
-                SELECT COUNT(*) as total_variants,
-                       COUNT(CASE WHEN db_team_id IS NOT NULL THEN 1 END) as total_matched
-                FROM crex_team_variants
-            """)
-            
-            row = cursor.fetchone()
-            overall = {
-                'total_variants': row[0],
-                'total_matched': row[1],
-                'overall_match_rate': (row[1] / row[0] * 100) if row[0] > 0 else 0
-            }
-            
-            conn.close()
             
             return {
                 'overall': overall,
@@ -334,19 +326,18 @@ class CREXTeamVariantResolver:
     def get_unmatched_variants(self, limit: int = 20) -> List[Dict]:
         """Get team variants with no database match (need manual attention)."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                SELECT fkey, full_name, parent_team, team_type, gender
-                FROM crex_team_variants  
-                WHERE db_team_id IS NULL
-                ORDER BY team_type, full_name
-                LIMIT ?
-            """, (limit,))
-            
-            rows = cursor.fetchall()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    SELECT fkey, full_name, parent_team, team_type, gender
+                    FROM crex_team_variants  
+                    WHERE db_team_id IS NULL
+                    ORDER BY team_type, full_name
+                    LIMIT ?
+                """, (limit,))
+                
+                rows = cursor.fetchall()
             
             return [
                 {

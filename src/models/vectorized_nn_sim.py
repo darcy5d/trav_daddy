@@ -213,43 +213,42 @@ class VectorizedNNSimulator:
     
     def _load_current_elos(self):
         """Load current ELO ratings for teams and players."""
-        from src.data.database import get_connection
+        from src.data.database import get_db_connection
         
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                # Load team current ELOs
+                elo_col = f'elo_{self.format_type.lower()}_{self.gender}'
+                cursor.execute(f"""
+                    SELECT team_id, {elo_col} as elo
+                    FROM team_current_elo
+                    WHERE {elo_col} IS NOT NULL
+                """)
+                
+                self.team_current_elo = {}
+                for row in cursor.fetchall():
+                    self.team_current_elo[row['team_id']] = row['elo']
+                
+                # Load player current ELOs (batting and bowling)
+                batting_col = f'batting_elo_{self.format_type.lower()}_{self.gender}'
+                bowling_col = f'bowling_elo_{self.format_type.lower()}_{self.gender}'
+                
+                cursor.execute(f"""
+                    SELECT player_id, {batting_col} as batting_elo, {bowling_col} as bowling_elo
+                    FROM player_current_elo
+                    WHERE {batting_col} IS NOT NULL OR {bowling_col} IS NOT NULL
+                """)
+                
+                self.player_batting_elo = {}
+                self.player_bowling_elo = {}
+                for row in cursor.fetchall():
+                    if row['batting_elo']:
+                        self.player_batting_elo[row['player_id']] = row['batting_elo']
+                    if row['bowling_elo']:
+                        self.player_bowling_elo[row['player_id']] = row['bowling_elo']
             
-            # Load team current ELOs
-            elo_col = f'elo_{self.format_type.lower()}_{self.gender}'
-            cursor.execute(f"""
-                SELECT team_id, {elo_col} as elo
-                FROM team_current_elo
-                WHERE {elo_col} IS NOT NULL
-            """)
-            
-            self.team_current_elo = {}
-            for row in cursor.fetchall():
-                self.team_current_elo[row['team_id']] = row['elo']
-            
-            # Load player current ELOs (batting and bowling)
-            batting_col = f'batting_elo_{self.format_type.lower()}_{self.gender}'
-            bowling_col = f'bowling_elo_{self.format_type.lower()}_{self.gender}'
-            
-            cursor.execute(f"""
-                SELECT player_id, {batting_col} as batting_elo, {bowling_col} as bowling_elo
-                FROM player_current_elo
-                WHERE {batting_col} IS NOT NULL OR {bowling_col} IS NOT NULL
-            """)
-            
-            self.player_batting_elo = {}
-            self.player_bowling_elo = {}
-            for row in cursor.fetchall():
-                if row['batting_elo']:
-                    self.player_batting_elo[row['player_id']] = row['batting_elo']
-                if row['bowling_elo']:
-                    self.player_bowling_elo[row['player_id']] = row['bowling_elo']
-            
-            conn.close()
             logger.info(f"Loaded ELOs: {len(self.team_current_elo)} teams, {len(self.player_batting_elo)} batters, {len(self.player_bowling_elo)} bowlers")
         
         except Exception as e:

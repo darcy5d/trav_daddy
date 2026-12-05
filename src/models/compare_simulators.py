@@ -22,43 +22,41 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from src.models.vectorized_nn_sim import VectorizedNNSimulator
 from src.models.fast_lookup_sim import FastLookupSimulator
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
 
 def get_historical_stats() -> Dict:
     """Get historical T20 match statistics for comparison."""
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    # Average scores for completed innings
-    cursor.execute("""
-        SELECT 
-            AVG(i.total_runs) as avg_score,
-            AVG(i.total_wickets) as avg_wickets,
-            MIN(i.total_runs) as min_score,
-            MAX(i.total_runs) as max_score,
-            COUNT(*) as n_innings
-        FROM innings i
-        JOIN matches m ON i.match_id = m.match_id
-        WHERE m.match_type = 'T20' AND m.gender = 'male'
-        AND i.total_overs >= 18
-    """)
-    row = cursor.fetchone()
-    
-    # Get percentiles
-    cursor.execute("""
-        SELECT i.total_runs
-        FROM innings i
-        JOIN matches m ON i.match_id = m.match_id
-        WHERE m.match_type = 'T20' AND m.gender = 'male'
-        AND i.total_overs >= 18
-        ORDER BY i.total_runs
-    """)
-    scores = [r['total_runs'] for r in cursor.fetchall()]
-    
-    conn.close()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Average scores for completed innings
+        cursor.execute("""
+            SELECT 
+                AVG(i.total_runs) as avg_score,
+                AVG(i.total_wickets) as avg_wickets,
+                MIN(i.total_runs) as min_score,
+                MAX(i.total_runs) as max_score,
+                COUNT(*) as n_innings
+            FROM innings i
+            JOIN matches m ON i.match_id = m.match_id
+            WHERE m.match_type = 'T20' AND m.gender = 'male'
+            AND i.total_overs >= 18
+        """)
+        row = cursor.fetchone()
+        
+        # Get percentiles
+        cursor.execute("""
+            SELECT i.total_runs
+            FROM innings i
+            JOIN matches m ON i.match_id = m.match_id
+            WHERE m.match_type = 'T20' AND m.gender = 'male'
+            AND i.total_overs >= 18
+            ORDER BY i.total_runs
+        """)
+        scores = [r['total_runs'] for r in cursor.fetchall()]
     
     return {
         'avg_score': row['avg_score'],
@@ -210,36 +208,34 @@ def test_with_real_players():
     print("TEST WITH REAL PLAYERS")
     print("=" * 80)
     
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    # Get top batters and bowlers
-    cursor.execute("""
-        SELECT p.player_id, p.name
-        FROM players p
-        JOIN player_match_stats pms ON p.player_id = pms.player_id
-        JOIN matches m ON pms.match_id = m.match_id
-        WHERE m.match_type = 'T20' AND m.gender = 'male'
-        GROUP BY p.player_id
-        ORDER BY SUM(pms.runs_scored) DESC
-        LIMIT 22
-    """)
-    top_batters = [r['player_id'] for r in cursor.fetchall()]
-    
-    cursor.execute("""
-        SELECT p.player_id, p.name
-        FROM players p
-        JOIN player_match_stats pms ON p.player_id = pms.player_id
-        JOIN matches m ON pms.match_id = m.match_id
-        WHERE m.match_type = 'T20' AND m.gender = 'male'
-        AND pms.overs_bowled > 0
-        GROUP BY p.player_id
-        ORDER BY SUM(pms.wickets_taken) DESC
-        LIMIT 10
-    """)
-    top_bowlers = [r['player_id'] for r in cursor.fetchall()]
-    
-    conn.close()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Get top batters and bowlers
+        cursor.execute("""
+            SELECT p.player_id, p.name
+            FROM players p
+            JOIN player_match_stats pms ON p.player_id = pms.player_id
+            JOIN matches m ON pms.match_id = m.match_id
+            WHERE m.match_type = 'T20' AND m.gender = 'male'
+            GROUP BY p.player_id
+            ORDER BY SUM(pms.runs_scored) DESC
+            LIMIT 22
+        """)
+        top_batters = [r['player_id'] for r in cursor.fetchall()]
+        
+        cursor.execute("""
+            SELECT p.player_id, p.name
+            FROM players p
+            JOIN player_match_stats pms ON p.player_id = pms.player_id
+            JOIN matches m ON pms.match_id = m.match_id
+            WHERE m.match_type = 'T20' AND m.gender = 'male'
+            AND pms.overs_bowled > 0
+            GROUP BY p.player_id
+            ORDER BY SUM(pms.wickets_taken) DESC
+            LIMIT 10
+        """)
+        top_bowlers = [r['player_id'] for r in cursor.fetchall()]
     
     if len(top_batters) >= 22 and len(top_bowlers) >= 10:
         team1_batters = top_batters[:11]

@@ -50,23 +50,22 @@ class FranchiseResolver:
             return
         # Import inside the method so importing this module never opens a
         # connection (test isolation, side-effect-free import).
-        from src.data.database import get_connection
+        from src.data.database import get_db_connection
 
         with self._lock:
             if self._loaded:  # double-checked locking
                 return
             try:
-                conn = get_connection()
-                cur = conn.cursor()
-                cur.execute(
-                    "SELECT team_id, canonical_team_id, franchise_id FROM teams"
-                )
-                for row in cur.fetchall():
-                    tid = row["team_id"]
-                    canonical = row["canonical_team_id"] if row["canonical_team_id"] is not None else tid
-                    self._canonical[tid] = canonical
-                    self._franchise[tid] = row["franchise_id"]
-                conn.close()
+                with get_db_connection() as conn:
+                    cur = conn.cursor()
+                    cur.execute(
+                        "SELECT team_id, canonical_team_id, franchise_id FROM teams"
+                    )
+                    for row in cur.fetchall():
+                        tid = row["team_id"]
+                        canonical = row["canonical_team_id"] if row["canonical_team_id"] is not None else tid
+                        self._canonical[tid] = canonical
+                        self._franchise[tid] = row["franchise_id"]
                 self._loaded = True
                 logger.info(
                     f"FranchiseResolver loaded {len(self._canonical)} team mappings"

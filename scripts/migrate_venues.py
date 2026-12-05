@@ -17,7 +17,7 @@ from pathlib import Path
 project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.data.country_mapping import (
     get_country_for_venue, 
     get_region_for_country,
@@ -210,9 +210,7 @@ def main():
     logger.info("VENUE MIGRATION")
     logger.info("=" * 60)
     
-    conn = get_connection()
-    
-    try:
+    with get_db_connection() as conn:
         # Step 1: Add columns if missing
         add_columns_if_missing(conn)
         
@@ -233,8 +231,6 @@ def main():
         
         logger.info("Migration completed successfully!")
         
-    finally:
-        conn.close()
     
     return 0
 

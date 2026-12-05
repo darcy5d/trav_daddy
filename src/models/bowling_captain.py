@@ -346,52 +346,50 @@ def create_bowling_attack_from_db(
     
     Uses player ELO ratings and assigns specialist roles based on stats.
     """
-    from src.data.database import get_connection
+    from src.data.database import get_db_connection
     
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    # Get bowlers from the team (simplified - uses bowling ELO)
-    # In production, you'd want actual squad selection
-    
-    cursor.execute("""
-        SELECT DISTINCT p.player_id, p.name
-        FROM players p
-        JOIN player_match_stats pms ON p.player_id = pms.player_id
-        JOIN matches m ON pms.match_id = m.match_id
-        WHERE m.match_type = ? AND m.gender = ?
-        AND (m.team1_id = ? OR m.team2_id = ?)
-        AND m.date <= ?
-        AND pms.overs_bowled > 0
-        GROUP BY p.player_id
-        ORDER BY SUM(pms.wickets_taken) DESC
-        LIMIT ?
-    """, (format_type, gender, team_id, team_id, match_date, num_bowlers))
-    
-    rows = cursor.fetchall()
-    
-    # Get bowling ELOs
-    bowlers = []
-    elo_col = f'bowling_elo_{format_type.lower()}_{gender}'
-    
-    for row in rows:
-        # Try to get current ELO
-        cursor.execute(f"""
-            SELECT {elo_col} FROM player_current_elo 
-            WHERE player_id = ?
-        """, (row['player_id'],))
-        elo_row = cursor.fetchone()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
         
-        bowling_elo = elo_row[0] if elo_row and elo_row[0] else 1500.0
+        # Get bowlers from the team (simplified - uses bowling ELO)
+        # In production, you'd want actual squad selection
         
-        bowler = Bowler(
-            player_id=row['player_id'],
-            name=row['name'],
-            bowling_elo=bowling_elo
-        )
-        bowlers.append(bowler)
-    
-    conn.close()
+        cursor.execute("""
+            SELECT DISTINCT p.player_id, p.name
+            FROM players p
+            JOIN player_match_stats pms ON p.player_id = pms.player_id
+            JOIN matches m ON pms.match_id = m.match_id
+            WHERE m.match_type = ? AND m.gender = ?
+            AND (m.team1_id = ? OR m.team2_id = ?)
+            AND m.date <= ?
+            AND pms.overs_bowled > 0
+            GROUP BY p.player_id
+            ORDER BY SUM(pms.wickets_taken) DESC
+            LIMIT ?
+        """, (format_type, gender, team_id, team_id, match_date, num_bowlers))
+        
+        rows = cursor.fetchall()
+        
+        # Get bowling ELOs
+        bowlers = []
+        elo_col = f'bowling_elo_{format_type.lower()}_{gender}'
+        
+        for row in rows:
+            # Try to get current ELO
+            cursor.execute(f"""
+                SELECT {elo_col} FROM player_current_elo 
+                WHERE player_id = ?
+            """, (row['player_id'],))
+            elo_row = cursor.fetchone()
+            
+            bowling_elo = elo_row[0] if elo_row and elo_row[0] else 1500.0
+            
+            bowler = Bowler(
+                player_id=row['player_id'],
+                name=row['name'],
+                bowling_elo=bowling_elo
+            )
+            bowlers.append(bowler)
     
     # Ensure we have at least 5 bowlers
     if len(bowlers) < 5:

@@ -238,9 +238,8 @@ class V2Simulator:
     def _load_current_elos(self) -> None:
         if self._team_current_elo is not None:
             return
-        from src.data.database import get_connection
-        conn = get_connection()
-        try:
+        from src.data.database import get_db_connection
+        with get_db_connection() as conn:
             cur = conn.cursor()
             elo_col = f"elo_{self.format_type.lower()}_{self.gender}"
             cur.execute(
@@ -266,8 +265,6 @@ class V2Simulator:
                 f"[v2-sim] loaded current ELOs: {len(self._team_current_elo)} teams, "
                 f"{len(self._player_batting_elo)} batting, {len(self._player_bowling_elo)} bowling"
             )
-        finally:
-            conn.close()
 
     def _team_elo(self, team_id: Optional[int]) -> float:
         if team_id is None:

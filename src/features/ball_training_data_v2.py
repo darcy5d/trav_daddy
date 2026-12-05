@@ -67,7 +67,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import DATABASE_PATH  # noqa: E402
-from src.data.database import get_connection  # noqa: E402
+from src.data.database import get_db_connection  # noqa: E402
 from src.data.franchise_resolver import get_resolver  # noqa: E402
 from src.features.ball_training_data import (  # noqa: E402
     get_team_elo_at_date,
@@ -320,8 +320,7 @@ def build_ball_training_v2(config: BuildConfig) -> BuildResult:
 
     resolver = get_resolver()
 
-    conn = get_connection()
-    try:
+    with get_db_connection() as conn:
         cur = conn.cursor()
 
         # Pre-load ELO history into memory once.
@@ -620,5 +619,3 @@ def build_ball_training_v2(config: BuildConfig) -> BuildResult:
         for fmt, cnt in n_per_format.items():
             logger.info(f"  format {fmt}: {cnt:,} rows")
         return result
-    finally:
-        conn.close()

@@ -13,7 +13,7 @@ from typing import Dict, List, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import DATABASE_PATH
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logging.basicConfig(
     level=logging.INFO,
@@ -188,85 +188,84 @@ def validate_schema(db_path: Path = DATABASE_PATH) -> Tuple[bool, List[str]]:
     issues = []
     
     try:
-        conn = get_connection(db_path)
-        cursor = conn.cursor()
+        with get_db_connection(db_path) as conn:
+            cursor = conn.cursor()
         
-        logger.info("Starting schema validation...")
-        logger.info(f"Database: {db_path}")
+            logger.info("Starting schema validation...")
+            logger.info(f"Database: {db_path}")
         
-        # Check tables and columns
-        logger.info("\n📋 Validating tables and columns...")
-        for table_name, required_columns in REQUIRED_TABLES.items():
-            if not table_exists(conn, table_name):
-                issues.append(f"❌ Missing table: {table_name}")
-                logger.error(f"  ❌ Table '{table_name}' does not exist")
-                continue
+            # Check tables and columns
+            logger.info("\n📋 Validating tables and columns...")
+            for table_name, required_columns in REQUIRED_TABLES.items():
+                if not table_exists(conn, table_name):
+                    issues.append(f"❌ Missing table: {table_name}")
+                    logger.error(f"  ❌ Table '{table_name}' does not exist")
+                    continue
             
-            existing_columns = get_table_columns(conn, table_name)
-            missing_columns = set(required_columns) - set(existing_columns)
+                existing_columns = get_table_columns(conn, table_name)
+                missing_columns = set(required_columns) - set(existing_columns)
             
-            if missing_columns:
-                for col in missing_columns:
-                    issue = f"❌ Missing column: {table_name}.{col}"
+                if missing_columns:
+                    for col in missing_columns:
+                        issue = f"❌ Missing column: {table_name}.{col}"
+                        issues.append(issue)
+                        logger.error(f"  {issue}")
+                else:
+                    logger.info(f"  ✅ Table '{table_name}' has all required columns")
+        
+            # Check indexes
+            logger.info("\n🔍 Validating indexes...")
+            for table_name, index_name in REQUIRED_INDEXES:
+                if not index_exists(conn, index_name):
+                    issue = f"⚠️  Missing index: {index_name} on {table_name}"
                     issues.append(issue)
-                    logger.error(f"  {issue}")
-            else:
-                logger.info(f"  ✅ Table '{table_name}' has all required columns")
+                    logger.warning(f"  {issue}")
+                else:
+                    logger.info(f"  ✅ Index '{index_name}' exists")
         
-        # Check indexes
-        logger.info("\n🔍 Validating indexes...")
-        for table_name, index_name in REQUIRED_INDEXES:
-            if not index_exists(conn, index_name):
-                issue = f"⚠️  Missing index: {index_name} on {table_name}"
+            # Check views
+            logger.info("\n👁️  Validating views...")
+            for view_name in REQUIRED_VIEWS:
+                if not view_exists(conn, view_name):
+                    issue = f"⚠️  Missing view: {view_name}"
+                    issues.append(issue)
+                    logger.warning(f"  {issue}")
+                else:
+                    logger.info(f"  ✅ View '{view_name}' exists")
+        
+            # Check tournament_tiers has data
+            logger.info("\n🏆 Validating tournament tier data...")
+            cursor.execute("SELECT COUNT(*) FROM tournament_tiers")
+            tier_count = cursor.fetchone()[0]
+            if tier_count == 0:
+                issue = "⚠️  tournament_tiers table is empty (should have ~45 patterns)"
                 issues.append(issue)
                 logger.warning(f"  {issue}")
             else:
-                logger.info(f"  ✅ Index '{index_name}' exists")
+                logger.info(f"  ✅ tournament_tiers has {tier_count} patterns")
         
-        # Check views
-        logger.info("\n👁️  Validating views...")
-        for view_name in REQUIRED_VIEWS:
-            if not view_exists(conn, view_name):
-                issue = f"⚠️  Missing view: {view_name}"
+            # Check teams have tier values
+            logger.info("\n🎯 Validating team tier classifications...")
+            cursor.execute("SELECT COUNT(*) FROM teams WHERE tier IS NULL")
+            null_tier_count = cursor.fetchone()[0]
+            if null_tier_count > 0:
+                issue = f"⚠️  {null_tier_count} teams have NULL tier values"
                 issues.append(issue)
                 logger.warning(f"  {issue}")
             else:
-                logger.info(f"  ✅ View '{view_name}' exists")
+                cursor.execute("SELECT tier, COUNT(*) FROM teams GROUP BY tier ORDER BY tier")
+                tier_distribution = cursor.fetchall()
+                logger.info("  ✅ All teams have tier assignments:")
+                tier_names = {
+                    1: 'Elite Full Members',
+                    2: 'Full Members',
+                    3: 'Top Associates/Premier Franchises',
+                    4: 'Associates/Regional',
+                    5: 'Emerging/Domestic'
+                }
+                for tier, count in tier_distribution:
+                    logger.info(f"     Tier {tier} ({tier_names.get(tier, 'Unknown')}): {count} teams")
         
-        # Check tournament_tiers has data
-        logger.info("\n🏆 Validating tournament tier data...")
-        cursor.execute("SELECT COUNT(*) FROM tournament_tiers")
-        tier_count = cursor.fetchone()[0]
-        if tier_count == 0:
-            issue = "⚠️  tournament_tiers table is empty (should have ~45 patterns)"
-            issues.append(issue)
-            logger.warning(f"  {issue}")
-        else:
-            logger.info(f"  ✅ tournament_tiers has {tier_count} patterns")
-        
-        # Check teams have tier values
-        logger.info("\n🎯 Validating team tier classifications...")
-        cursor.execute("SELECT COUNT(*) FROM teams WHERE tier IS NULL")
-        null_tier_count = cursor.fetchone()[0]
-        if null_tier_count > 0:
-            issue = f"⚠️  {null_tier_count} teams have NULL tier values"
-            issues.append(issue)
-            logger.warning(f"  {issue}")
-        else:
-            cursor.execute("SELECT tier, COUNT(*) FROM teams GROUP BY tier ORDER BY tier")
-            tier_distribution = cursor.fetchall()
-            logger.info("  ✅ All teams have tier assignments:")
-            tier_names = {
-                1: 'Elite Full Members',
-                2: 'Full Members',
-                3: 'Top Associates/Premier Franchises',
-                4: 'Associates/Regional',
-                5: 'Emerging/Domestic'
-            }
-            for tier, count in tier_distribution:
-                logger.info(f"     Tier {tier} ({tier_names.get(tier, 'Unknown')}): {count} teams")
-        
-        conn.close()
         
         # Summary
         logger.info("\n" + "="*70)

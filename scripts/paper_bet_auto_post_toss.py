@@ -52,7 +52,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.data.database import get_connection, get_db_connection
+from src.data.database import get_db_connection
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.polymarket.order_audit import (
     record_order_cancelled,
@@ -594,246 +594,238 @@ def _process_twap_plans(dry_run: bool = False) -> Dict[str, Any]:
     """
     twap_summary: Dict[str, Any] = {"plans_processed": 0, "chunks_placed": 0, "chunks_filled": 0, "plans_completed": 0, "plans_cancelled": 0, "orphans_cancelled": 0}
 
-    try:
-        conn = get_connection()
-    except Exception as exc:
-        logger.error(f"TWAP: DB connection failed: {exc}")
-        return twap_summary
-
-    try:
-        cur = conn.cursor()
-        cur.execute(
-            """
-            SELECT * FROM order_plans
-            WHERE status IN ('pending', 'executing')
-            ORDER BY created_at ASC
-            """
-        )
-        plans = cur.fetchall()
-    except Exception as exc:
-        logger.error(f"TWAP: query order_plans failed: {exc}")
-        conn.close()
-        return twap_summary
-
-    pm_client = PolymarketClient()
-
-    # Circuit breaker FIRST: cancel any orphaned open orders we no longer track
-    # (runs even when there are no DB plans — orphans can outlive their plans).
-    try:
-        orphans = _reconcile_exchange_orders(conn, cur, pm_client, dry_run=dry_run)
-        twap_summary["orphans_cancelled"] = orphans
-    except Exception as exc:
-        logger.warning(f"Exchange reconcile raised: {exc}")
-
-    if not plans:
-        conn.close()
-        return twap_summary
-
-    # Sweep orphaned chunks that are hopelessly far below the current market
-    # before processing plans (avoids processing chunks we're about to cancel)
-    try:
-        _sweep_orphan_chunks(conn, cur, pm_client, dry_run=dry_run)
-        # Re-fetch plans after sweep (some may have been finalized)
-        cur.execute(
-            "SELECT * FROM order_plans WHERE status IN ('pending', 'executing') ORDER BY created_at ASC"
-        )
-        plans = cur.fetchall()
-    except Exception as exc:
-        logger.warning(f"TWAP orphan sweep failed: {exc}")
-
-    for plan in plans:
-        plan_id = plan["plan_id"]
-        token_id = plan["token_id"]
-        max_price = plan["max_acceptable_price"]
-        base_price = plan["base_price"]
-        chunks_total = plan["chunks_total"]
-        chunks_placed = plan["chunks_placed"]
-        chunks_filled = plan["chunks_filled"]
-        kickoff_at = plan["kickoff_at"]
-        twap_summary["plans_processed"] += 1
-
-        # Check kickoff deadline (cancel 30min before kickoff)
-        if kickoff_at:
-            try:
-                kickoff_dt = datetime.fromisoformat(kickoff_at.replace("Z", "+00:00"))
-                now_utc = datetime.now(timezone.utc)
-                minutes_to_kickoff = (kickoff_dt - now_utc).total_seconds() / 60.0
-                if minutes_to_kickoff <= 30:
-                    logger.info(f"TWAP plan #{plan_id}: {minutes_to_kickoff:.0f}min to kickoff — syncing fills then cancelling unfilled")
-                    _sync_plan_fills_from_clob(conn, cur, pm_client, plan_id)
-                    _cancel_plan_unfilled_chunks(conn, cur, pm_client, plan_id, dry_run)
-                    _finalize_plan(conn, cur, plan_id)
-                    twap_summary["plans_cancelled"] += 1
-                    continue
-            except (ValueError, TypeError):
-                pass
-
-        # Move from pending -> executing on first tick
-        if plan["status"] == "pending":
-            cur.execute(
-                "UPDATE order_plans SET status = 'executing', updated_at = ? WHERE plan_id = ?",
-                (_utc_now_iso(), plan_id),
-            )
-            conn.commit()
-
-        # Check fill status of previously placed chunks
-        _check_chunk_fills(conn, cur, pm_client, plan_id)
-
-        # Re-size stake if bankroll has shifted significantly since plan creation
-        resized = _resize_plan_to_bankroll(conn, cur, pm_client, plan, dry_run=dry_run)
-        if resized:
-            # Re-fetch plan row so reprice/placement uses updated totals
-            cur.execute("SELECT * FROM order_plans WHERE plan_id = ?", (plan_id,))
-            plan = cur.fetchone()
-
-        # Reprice any placed chunks that have drifted far from market
-        _reprice_placed_chunks(conn, cur, pm_client, plan, dry_run=dry_run)
-
-        # Recount after fill checks
-        cur.execute(
-            "SELECT COUNT(*) FROM order_chunks WHERE plan_id = ? AND status = 'filled'",
-            (plan_id,),
-        )
-        current_filled = cur.fetchone()[0]
-        cur.execute(
-            "SELECT COALESCE(SUM(fill_size_usdc), 0) FROM order_chunks WHERE plan_id = ? AND status = 'filled'",
-            (plan_id,),
-        )
-        filled_usdc = cur.fetchone()[0]
-        twap_summary["chunks_filled"] += max(0, current_filled - chunks_filled)
-
-        # Update plan filled counts
-        cur.execute(
-            "UPDATE order_plans SET chunks_filled = ?, filled_size_usdc = ?, updated_at = ? WHERE plan_id = ?",
-            (current_filled, filled_usdc, _utc_now_iso(), plan_id),
-        )
-        conn.commit()
-
-        # If all chunks filled or placed and filled, mark completed
-        if current_filled >= chunks_total:
-            _finalize_plan(conn, cur, plan_id)
-            twap_summary["plans_completed"] += 1
-            continue
-
-        # Place next pending chunk
-        cur.execute(
-            """
-            SELECT * FROM order_chunks
-            WHERE plan_id = ? AND status = 'pending'
-            ORDER BY chunk_index ASC
-            LIMIT 1
-            """,
-            (plan_id,),
-        )
-        next_chunk = cur.fetchone()
-        if next_chunk is None:
-            # All chunks are either placed, filled, or cancelled
-            cur.execute(
-                "SELECT COUNT(*) FROM order_chunks WHERE plan_id = ? AND status = 'placed'",
-                (plan_id,),
-            )
-            still_open = cur.fetchone()[0]
-            if still_open == 0:
-                _finalize_plan(conn, cur, plan_id)
-                twap_summary["plans_completed"] += 1
-            continue
-
-        # Adaptive re-pricing: re-read the book for current spread
+    with get_db_connection() as conn:
         try:
-            book = pm_client.get_book_spread(token_id)
-            current_bid = book.get("bid")
-            current_ask = book.get("ask")
-            current_spread_pp = book.get("spread_pp")
-
-            # If spread has tightened below FOK threshold and remaining stake
-            # is small enough, we could switch to FOK — but for simplicity
-            # we keep placing limit orders at the planned price.
-        except Exception as exc:
-            logger.warning(f"TWAP plan #{plan_id}: book read failed ({exc}), using planned price")
-            current_bid = None
-            current_ask = None
-
-        chunk_id = next_chunk["chunk_id"]
-        planned_limit_price = next_chunk["limit_price"]
-
-        # Adaptive: if the current ask is better (lower) than our planned
-        # limit, use the ask. If current bid moved up, we can be more
-        # aggressive. Cap at max_acceptable_price always.
-        effective_price = planned_limit_price
-        if current_ask is not None and current_ask < planned_limit_price:
-            effective_price = current_ask
-        effective_price = min(effective_price, max_price)
-        effective_price = round(effective_price, 4)
-
-        size_usdc = next_chunk["size_usdc"]
-        size_shares = max(round(size_usdc / effective_price, 4), 5.0) if effective_price > 0 else 0
-
-        if dry_run:
-            logger.info(
-                f"TWAP plan #{plan_id} chunk #{next_chunk['chunk_index']}: "
-                f"DRY-RUN limit {plan['side']} {size_shares:.2f} shares @ {effective_price:.4f} "
-                f"(${size_usdc:.2f})"
-            )
-            continue
-
-        # Place the limit order
-        try:
-            resp = pm_client.place_limit_order(
-                token_id=token_id,
-                side=plan["side"],
-                price=effective_price,
-                size_shares=size_shares,
-            )
-            order_id = resp.get("orderID") or resp.get("orderId") or resp.get("id")
-            placed_at = _utc_now_iso()
-
+            cur = conn.cursor()
             cur.execute(
                 """
-                UPDATE order_chunks
-                SET status = 'placed', polymarket_order_id = ?, placed_at = ?,
-                    limit_price = ?, size_shares = ?
-                WHERE chunk_id = ?
-                """,
-                (order_id, placed_at, effective_price, size_shares, chunk_id),
+                SELECT * FROM order_plans
+                WHERE status IN ('pending', 'executing')
+                ORDER BY created_at ASC
+                """
             )
+            plans = cur.fetchall()
+        except Exception as exc:
+            logger.error(f"TWAP: query order_plans failed: {exc}")
+            return twap_summary
+
+        pm_client = PolymarketClient()
+
+        # Circuit breaker FIRST: cancel any orphaned open orders we no longer track
+        # (runs even when there are no DB plans — orphans can outlive their plans).
+        try:
+            orphans = _reconcile_exchange_orders(conn, cur, pm_client, dry_run=dry_run)
+            twap_summary["orphans_cancelled"] = orphans
+        except Exception as exc:
+            logger.warning(f"Exchange reconcile raised: {exc}")
+
+        if not plans:
+            return twap_summary
+
+        # Sweep orphaned chunks that are hopelessly far below the current market
+        # before processing plans (avoids processing chunks we're about to cancel)
+        try:
+            _sweep_orphan_chunks(conn, cur, pm_client, dry_run=dry_run)
+            # Re-fetch plans after sweep (some may have been finalized)
             cur.execute(
-                "UPDATE order_plans SET chunks_placed = chunks_placed + 1, updated_at = ? WHERE plan_id = ?",
-                (placed_at, plan_id),
+                "SELECT * FROM order_plans WHERE status IN ('pending', 'executing') ORDER BY created_at ASC"
+            )
+            plans = cur.fetchall()
+        except Exception as exc:
+            logger.warning(f"TWAP orphan sweep failed: {exc}")
+
+        for plan in plans:
+            plan_id = plan["plan_id"]
+            token_id = plan["token_id"]
+            max_price = plan["max_acceptable_price"]
+            base_price = plan["base_price"]
+            chunks_total = plan["chunks_total"]
+            chunks_placed = plan["chunks_placed"]
+            chunks_filled = plan["chunks_filled"]
+            kickoff_at = plan["kickoff_at"]
+            twap_summary["plans_processed"] += 1
+
+            # Check kickoff deadline (cancel 30min before kickoff)
+            if kickoff_at:
+                try:
+                    kickoff_dt = datetime.fromisoformat(kickoff_at.replace("Z", "+00:00"))
+                    now_utc = datetime.now(timezone.utc)
+                    minutes_to_kickoff = (kickoff_dt - now_utc).total_seconds() / 60.0
+                    if minutes_to_kickoff <= 30:
+                        logger.info(f"TWAP plan #{plan_id}: {minutes_to_kickoff:.0f}min to kickoff — syncing fills then cancelling unfilled")
+                        _sync_plan_fills_from_clob(conn, cur, pm_client, plan_id)
+                        _cancel_plan_unfilled_chunks(conn, cur, pm_client, plan_id, dry_run)
+                        _finalize_plan(conn, cur, plan_id)
+                        twap_summary["plans_cancelled"] += 1
+                        continue
+                except (ValueError, TypeError):
+                    pass
+
+            # Move from pending -> executing on first tick
+            if plan["status"] == "pending":
+                cur.execute(
+                    "UPDATE order_plans SET status = 'executing', updated_at = ? WHERE plan_id = ?",
+                    (_utc_now_iso(), plan_id),
+                )
+                conn.commit()
+
+            # Check fill status of previously placed chunks
+            _check_chunk_fills(conn, cur, pm_client, plan_id)
+
+            # Re-size stake if bankroll has shifted significantly since plan creation
+            resized = _resize_plan_to_bankroll(conn, cur, pm_client, plan, dry_run=dry_run)
+            if resized:
+                # Re-fetch plan row so reprice/placement uses updated totals
+                cur.execute("SELECT * FROM order_plans WHERE plan_id = ?", (plan_id,))
+                plan = cur.fetchone()
+
+            # Reprice any placed chunks that have drifted far from market
+            _reprice_placed_chunks(conn, cur, pm_client, plan, dry_run=dry_run)
+
+            # Recount after fill checks
+            cur.execute(
+                "SELECT COUNT(*) FROM order_chunks WHERE plan_id = ? AND status = 'filled'",
+                (plan_id,),
+            )
+            current_filled = cur.fetchone()[0]
+            cur.execute(
+                "SELECT COALESCE(SUM(fill_size_usdc), 0) FROM order_chunks WHERE plan_id = ? AND status = 'filled'",
+                (plan_id,),
+            )
+            filled_usdc = cur.fetchone()[0]
+            twap_summary["chunks_filled"] += max(0, current_filled - chunks_filled)
+
+            # Update plan filled counts
+            cur.execute(
+                "UPDATE order_plans SET chunks_filled = ?, filled_size_usdc = ?, updated_at = ? WHERE plan_id = ?",
+                (current_filled, filled_usdc, _utc_now_iso(), plan_id),
             )
             conn.commit()
-            twap_summary["chunks_placed"] += 1
 
-            record_order_placed(
-                order_id,
-                bet_id=plan["bet_ledger_id"],
-                chunk_id=chunk_id,
-                plan_id=plan_id,
-                token_id=token_id,
-                side=plan["side"],
-                order_kind="twap_chunk",
-                limit_price=effective_price,
-                size_usdc=size_usdc,
-                size_shares=size_shares,
-                posted_at=placed_at,
-                conn=conn,
+            # If all chunks filled or placed and filled, mark completed
+            if current_filled >= chunks_total:
+                _finalize_plan(conn, cur, plan_id)
+                twap_summary["plans_completed"] += 1
+                continue
+
+            # Place next pending chunk
+            cur.execute(
+                """
+                SELECT * FROM order_chunks
+                WHERE plan_id = ? AND status = 'pending'
+                ORDER BY chunk_index ASC
+                LIMIT 1
+                """,
+                (plan_id,),
             )
+            next_chunk = cur.fetchone()
+            if next_chunk is None:
+                # All chunks are either placed, filled, or cancelled
+                cur.execute(
+                    "SELECT COUNT(*) FROM order_chunks WHERE plan_id = ? AND status = 'placed'",
+                    (plan_id,),
+                )
+                still_open = cur.fetchone()[0]
+                if still_open == 0:
+                    _finalize_plan(conn, cur, plan_id)
+                    twap_summary["plans_completed"] += 1
+                continue
 
-            logger.info(
-                f"TWAP plan #{plan_id} chunk #{next_chunk['chunk_index']}: "
-                f"placed limit {plan['side']} {size_shares:.2f} shares @ {effective_price:.4f} "
-                f"(${size_usdc:.2f}) order_id={order_id}"
-            )
+            # Adaptive re-pricing: re-read the book for current spread
+            try:
+                book = pm_client.get_book_spread(token_id)
+                current_bid = book.get("bid")
+                current_ask = book.get("ask")
+                current_spread_pp = book.get("spread_pp")
 
-            # Check if it filled immediately (some limit orders fill on post)
-            if isinstance(resp, dict) and resp.get("status") == "matched":
-                _mark_chunk_filled(conn, cur, chunk_id, resp)
-                twap_summary["chunks_filled"] += 1
+                # If spread has tightened below FOK threshold and remaining stake
+                # is small enough, we could switch to FOK — but for simplicity
+                # we keep placing limit orders at the planned price.
+            except Exception as exc:
+                logger.warning(f"TWAP plan #{plan_id}: book read failed ({exc}), using planned price")
+                current_bid = None
+                current_ask = None
 
-        except Exception as exc:
-            logger.error(f"TWAP plan #{plan_id} chunk #{next_chunk['chunk_index']}: order failed: {exc}")
-            # Don't mark chunk as errored — it'll retry next iteration
+            chunk_id = next_chunk["chunk_id"]
+            planned_limit_price = next_chunk["limit_price"]
 
-    conn.close()
+            # Adaptive: if the current ask is better (lower) than our planned
+            # limit, use the ask. If current bid moved up, we can be more
+            # aggressive. Cap at max_acceptable_price always.
+            effective_price = planned_limit_price
+            if current_ask is not None and current_ask < planned_limit_price:
+                effective_price = current_ask
+            effective_price = min(effective_price, max_price)
+            effective_price = round(effective_price, 4)
+
+            size_usdc = next_chunk["size_usdc"]
+            size_shares = max(round(size_usdc / effective_price, 4), 5.0) if effective_price > 0 else 0
+
+            if dry_run:
+                logger.info(
+                    f"TWAP plan #{plan_id} chunk #{next_chunk['chunk_index']}: "
+                    f"DRY-RUN limit {plan['side']} {size_shares:.2f} shares @ {effective_price:.4f} "
+                    f"(${size_usdc:.2f})"
+                )
+                continue
+
+            # Place the limit order
+            try:
+                resp = pm_client.place_limit_order(
+                    token_id=token_id,
+                    side=plan["side"],
+                    price=effective_price,
+                    size_shares=size_shares,
+                )
+                order_id = resp.get("orderID") or resp.get("orderId") or resp.get("id")
+                placed_at = _utc_now_iso()
+
+                cur.execute(
+                    """
+                    UPDATE order_chunks
+                    SET status = 'placed', polymarket_order_id = ?, placed_at = ?,
+                        limit_price = ?, size_shares = ?
+                    WHERE chunk_id = ?
+                    """,
+                    (order_id, placed_at, effective_price, size_shares, chunk_id),
+                )
+                cur.execute(
+                    "UPDATE order_plans SET chunks_placed = chunks_placed + 1, updated_at = ? WHERE plan_id = ?",
+                    (placed_at, plan_id),
+                )
+                conn.commit()
+                twap_summary["chunks_placed"] += 1
+
+                record_order_placed(
+                    order_id,
+                    bet_id=plan["bet_ledger_id"],
+                    chunk_id=chunk_id,
+                    plan_id=plan_id,
+                    token_id=token_id,
+                    side=plan["side"],
+                    order_kind="twap_chunk",
+                    limit_price=effective_price,
+                    size_usdc=size_usdc,
+                    size_shares=size_shares,
+                    posted_at=placed_at,
+                    conn=conn,
+                )
+
+                logger.info(
+                    f"TWAP plan #{plan_id} chunk #{next_chunk['chunk_index']}: "
+                    f"placed limit {plan['side']} {size_shares:.2f} shares @ {effective_price:.4f} "
+                    f"(${size_usdc:.2f}) order_id={order_id}"
+                )
+
+                # Check if it filled immediately (some limit orders fill on post)
+                if isinstance(resp, dict) and resp.get("status") == "matched":
+                    _mark_chunk_filled(conn, cur, chunk_id, resp)
+                    twap_summary["chunks_filled"] += 1
+
+            except Exception as exc:
+                logger.error(f"TWAP plan #{plan_id} chunk #{next_chunk['chunk_index']}: order failed: {exc}")
+                # Don't mark chunk as errored — it'll retry next iteration
+
     return twap_summary
 
 

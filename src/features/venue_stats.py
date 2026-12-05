@@ -19,7 +19,7 @@ import pickle
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -46,100 +46,99 @@ class VenueStatsBuilder:
         """
         Build venue statistics from historical match data.
         """
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # First get global average 1st innings score
-        cursor.execute("""
-            SELECT AVG(i.total_runs) as global_avg
-            FROM innings i
-            JOIN matches m ON i.match_id = m.match_id
-            WHERE m.match_type = ? AND m.gender = ?
-            AND i.innings_number = 1
-        """, (self.format_type, self.gender))
-        
-        row = cursor.fetchone()
-        if row and row['global_avg']:
-            self.global_avg_score = row['global_avg']
-        
-        logger.info(f"Global average 1st innings score: {self.global_avg_score:.1f}")
-        
-        # Get venue-level stats
-        cursor.execute("""
-            SELECT 
-                v.venue_id,
-                v.name as venue_name,
-                v.city,
-                COUNT(DISTINCT m.match_id) as matches,
-                AVG(i.total_runs) as avg_first_innings
-            FROM venues v
-            JOIN matches m ON m.venue_id = v.venue_id
-            JOIN innings i ON i.match_id = m.match_id AND i.innings_number = 1
-            WHERE m.match_type = ? AND m.gender = ?
-            GROUP BY v.venue_id
-            HAVING matches >= 3
-            ORDER BY matches DESC
-        """, (self.format_type, self.gender))
-        
-        venue_rows = cursor.fetchall()
-        logger.info(f"Found {len(venue_rows)} venues with 3+ matches")
-        
-        # Get delivery-level stats per venue
-        for venue_row in venue_rows:
-            venue_id = venue_row['venue_id']
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
             
-            # Get boundary and wicket rates
+            # First get global average 1st innings score
+            cursor.execute("""
+                SELECT AVG(i.total_runs) as global_avg
+                FROM innings i
+                JOIN matches m ON i.match_id = m.match_id
+                WHERE m.match_type = ? AND m.gender = ?
+                AND i.innings_number = 1
+            """, (self.format_type, self.gender))
+            
+            row = cursor.fetchone()
+            if row and row['global_avg']:
+                self.global_avg_score = row['global_avg']
+            
+            logger.info(f"Global average 1st innings score: {self.global_avg_score:.1f}")
+            
+            # Get venue-level stats
             cursor.execute("""
                 SELECT 
-                    COUNT(*) as total_balls,
-                    SUM(CASE WHEN d.runs_batter = 4 THEN 1 ELSE 0 END) as fours,
-                    SUM(CASE WHEN d.runs_batter = 6 THEN 1 ELSE 0 END) as sixes,
-                    SUM(d.runs_batter) as total_runs,
-                    SUM(CASE WHEN d.is_wicket = 1 THEN 1 ELSE 0 END) as wickets
-                FROM deliveries d
-                JOIN innings i ON d.innings_id = i.innings_id
-                JOIN matches m ON i.match_id = m.match_id
-                WHERE m.venue_id = ? AND m.match_type = ? AND m.gender = ?
-            """, (venue_id, self.format_type, self.gender))
+                    v.venue_id,
+                    v.name as venue_name,
+                    v.city,
+                    COUNT(DISTINCT m.match_id) as matches,
+                    AVG(i.total_runs) as avg_first_innings
+                FROM venues v
+                JOIN matches m ON m.venue_id = v.venue_id
+                JOIN innings i ON i.match_id = m.match_id AND i.innings_number = 1
+                WHERE m.match_type = ? AND m.gender = ?
+                GROUP BY v.venue_id
+                HAVING matches >= 3
+                ORDER BY matches DESC
+            """, (self.format_type, self.gender))
             
-            delivery_row = cursor.fetchone()
+            venue_rows = cursor.fetchall()
+            logger.info(f"Found {len(venue_rows)} venues with 3+ matches")
             
-            total_balls = delivery_row['total_balls'] if delivery_row else 0
-            
-            if total_balls > 0:
-                fours = delivery_row['fours'] or 0
-                sixes = delivery_row['sixes'] or 0
-                total_runs = delivery_row['total_runs'] or 0
-                wickets = delivery_row['wickets'] or 0
+            # Get delivery-level stats per venue
+            for venue_row in venue_rows:
+                venue_id = venue_row['venue_id']
                 
-                # Boundary rate = % of runs from boundaries
-                boundary_runs = (fours * 4) + (sixes * 6)
-                boundary_rate = boundary_runs / total_runs if total_runs > 0 else self.DEFAULT_BOUNDARY_RATE
+                # Get boundary and wicket rates
+                cursor.execute("""
+                    SELECT 
+                        COUNT(*) as total_balls,
+                        SUM(CASE WHEN d.runs_batter = 4 THEN 1 ELSE 0 END) as fours,
+                        SUM(CASE WHEN d.runs_batter = 6 THEN 1 ELSE 0 END) as sixes,
+                        SUM(d.runs_batter) as total_runs,
+                        SUM(CASE WHEN d.is_wicket = 1 THEN 1 ELSE 0 END) as wickets
+                    FROM deliveries d
+                    JOIN innings i ON d.innings_id = i.innings_id
+                    JOIN matches m ON i.match_id = m.match_id
+                    WHERE m.venue_id = ? AND m.match_type = ? AND m.gender = ?
+                """, (venue_id, self.format_type, self.gender))
                 
-                # Wicket rate = wickets per ball
-                wicket_rate = wickets / total_balls
+                delivery_row = cursor.fetchone()
                 
-                # Scoring factor = venue_avg / global_avg
-                avg_score = venue_row['avg_first_innings'] or self.global_avg_score
-                scoring_factor = avg_score / self.global_avg_score
-            else:
-                boundary_rate = self.DEFAULT_BOUNDARY_RATE
-                wicket_rate = self.DEFAULT_WICKET_RATE
-                scoring_factor = 1.0
-                avg_score = self.global_avg_score
-            
-            self.venue_stats[venue_id] = {
-                'venue_name': venue_row['venue_name'],
-                'city': venue_row['city'],
-                'matches': venue_row['matches'],
-                'avg_score': avg_score,
-                'scoring_factor': scoring_factor,
-                'boundary_rate': boundary_rate,
-                'wicket_rate': wicket_rate,
-                'total_balls': total_balls
-            }
+                total_balls = delivery_row['total_balls'] if delivery_row else 0
+                
+                if total_balls > 0:
+                    fours = delivery_row['fours'] or 0
+                    sixes = delivery_row['sixes'] or 0
+                    total_runs = delivery_row['total_runs'] or 0
+                    wickets = delivery_row['wickets'] or 0
+                    
+                    # Boundary rate = % of runs from boundaries
+                    boundary_runs = (fours * 4) + (sixes * 6)
+                    boundary_rate = boundary_runs / total_runs if total_runs > 0 else self.DEFAULT_BOUNDARY_RATE
+                    
+                    # Wicket rate = wickets per ball
+                    wicket_rate = wickets / total_balls
+                    
+                    # Scoring factor = venue_avg / global_avg
+                    avg_score = venue_row['avg_first_innings'] or self.global_avg_score
+                    scoring_factor = avg_score / self.global_avg_score
+                else:
+                    boundary_rate = self.DEFAULT_BOUNDARY_RATE
+                    wicket_rate = self.DEFAULT_WICKET_RATE
+                    scoring_factor = 1.0
+                    avg_score = self.global_avg_score
+                
+                self.venue_stats[venue_id] = {
+                    'venue_name': venue_row['venue_name'],
+                    'city': venue_row['city'],
+                    'matches': venue_row['matches'],
+                    'avg_score': avg_score,
+                    'scoring_factor': scoring_factor,
+                    'boundary_rate': boundary_rate,
+                    'wicket_rate': wicket_rate,
+                    'total_balls': total_balls
+                }
         
-        conn.close()
         logger.info(f"Built statistics for {len(self.venue_stats)} venues")
         
         # Log top venues

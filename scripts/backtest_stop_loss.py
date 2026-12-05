@@ -45,7 +45,7 @@ BetRecord = _bic.BetRecord
 _fetch_settled_bets = _bic._fetch_settled_bets
 _parse_ts = _bic._parse_ts
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
 from src.integrations.polymarket.cashout import tiered_cashout_threshold
@@ -463,11 +463,10 @@ def main() -> int:
     from src.data.database import init_cashout_columns
     init_cashout_columns()
 
-    conn = get_connection()
-    poly_client = PolymarketClient()
-    kind_filter = None if args.bet_kind == "both" else args.bet_kind
-    bets = _fetch_settled_bets(conn, args.days, kind_filter, args.min_stake)
-    conn.close()
+    with get_db_connection() as conn:
+        poly_client = PolymarketClient()
+        kind_filter = None if args.bet_kind == "both" else args.bet_kind
+        bets = _fetch_settled_bets(conn, args.days, kind_filter, args.min_stake)
 
     if not bets:
         print(f"No settled bets found in the last {args.days} days.")
