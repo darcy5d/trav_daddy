@@ -46,22 +46,29 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 
 import numpy as np
 
-try:
-    import tensorflow as tf
-    import keras
-except ImportError:  # pragma: no cover
-    raise SystemExit(
-        "vectorized_nn_sim_v2 requires tensorflow + keras (already a v1 dependency)"
-    )
-
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+
+def _import_tf_keras() -> Tuple[Any, Any]:
+    """Lazily import TensorFlow and Keras on first model load/inference."""
+    try:
+        import tensorflow as tf
+        try:
+            import keras
+        except ImportError:
+            from tensorflow import keras
+    except ImportError as exc:
+        raise ImportError(
+            "vectorized_nn_sim_v2 requires tensorflow + keras for model inference"
+        ) from exc
+    return tf, keras
 
 from src.data.franchise_resolver import get_resolver  # noqa: E402
 from src.features.ball_training_data_v2 import (  # noqa: E402
@@ -151,8 +158,9 @@ class V2Simulator:
         # Lazy-friendly: tolerate missing artifacts so this module can be
         # imported even before training has produced the v2 model. We only
         # error out at the first call to simulate_matches if we need them.
-        self._model: Optional[keras.Model] = None
+        self._model: Optional[Any] = None
         self._predict_compiled = None
+        self._tf: Optional[Any] = None
         self._model_path = model_path
 
         self.vocabs: Dict[str, Dict[int, int]] = {
@@ -210,6 +218,8 @@ class V2Simulator:
                 f"scripts/train_cricket_model_v2.py first"
             )
         logger.info(f"[v2-sim] loading model from {self._model_path}")
+        tf, keras = _import_tf_keras()
+        self._tf = tf
         # compile=False skips loss/optimizer deserialisation. The training
         # script (Phase 5) uses custom multi-task losses that can't be
         # deserialised here without registration; we don't need them for
@@ -736,6 +746,7 @@ class V2Simulator:
                 era_norm=era_norm,
             )
 
+            tf = self._tf if self._tf is not None else _import_tf_keras()[0]
             inputs = {
                 "state": tf.constant(X),
                 "batter_id": tf.constant(current_batter_vocab.astype(np.int32)),
@@ -936,6 +947,7 @@ class V2Simulator:
             bowler_elo_n=float(current_bowler_elo_n) if np.isscalar(current_bowler_elo_n) else current_bowler_elo_n,
             era_norm=era_norm,
         )
+        tf = self._tf if self._tf is not None else _import_tf_keras()[0]
         inputs = {
             "state": tf.constant(X),
             "batter_id": tf.constant(current_batter_vocab.astype(np.int32)),
