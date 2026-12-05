@@ -191,15 +191,12 @@ def _ev_for_outcome(
     """Realised P&L for a $bet_size bet at price `market_price`.
 
     settle_outcome ∈ {0.0, 1.0}: did this outcome happen?
-    Returns net USD (negative for loss, positive for win) AFTER fee.
+    Returns net USD (negative for loss, positive for win) AFTER fee on proceeds.
     """
+    from src.integrations.polymarket.pnl import compute_exit_pnl
     if market_price is None or settle_outcome is None:
         return None
-    # Pay `market_price` per share to buy 1.0 shares; sell at settle (0 or 1).
-    shares = bet_size / max(market_price, 1e-6)
-    gross_payout = shares * settle_outcome
-    fee = bet_size * fee_pct
-    return gross_payout - bet_size - fee
+    return compute_exit_pnl(max(market_price, 1e-6), bet_size, settle_outcome, fee_pct=fee_pct)
 
 
 def _summarise_bets(bets: List[EVBetRow], threshold: float) -> Dict[str, Any]:
@@ -553,6 +550,7 @@ def main() -> int:
                                 bet_size=args.bet_size, fee_pct=POLYMARKET_TAKER_FEE,
                             )
 
+                            gross_payout = (args.bet_size / max(market_price, 1e-6)) * float(settle_outcome)
                             bet = EVBetRow(
                                 match_id=m.match_id,
                                 match_date=m.date.isoformat(),
@@ -566,7 +564,7 @@ def main() -> int:
                                 market_price_pre=round(market_price, 4),
                                 edge_pp=round(edge_pp, 2),
                                 bet_size_usd=args.bet_size,
-                                fee_usd=round(args.bet_size * POLYMARKET_TAKER_FEE, 4),
+                                fee_usd=round(gross_payout * POLYMARKET_TAKER_FEE, 4),
                                 settle_outcome=float(settle_outcome),
                                 pnl_usd=round(pnl, 2) if pnl is not None else None,
                                 edge_threshold_pp=min(edge_thresholds),

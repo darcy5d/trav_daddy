@@ -18,12 +18,8 @@ specified entry lookback. Without dedupe we'd double-count by adding the
 same bet at every lookback in our captured set.
 
 Settlement is recomputed for the chosen stake from (market_price_pre,
-settle_outcome) using:
-  shares = stake / market_price
-  payout = shares * settle_outcome
-  pnl = payout - stake - (stake * fee_pct)
-
-Polymarket taker fee = 2%.
+settle_outcome) via `src.integrations.polymarket.pnl.compute_exit_pnl`
+(taker fee applied to gross payout, zero fee on a loss).
 """
 
 from __future__ import annotations
@@ -36,7 +32,10 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-POLYMARKET_TAKER_FEE = 0.02
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
+from src.integrations.polymarket.pnl import compute_exit_pnl
 
 
 def _safe_float(v) -> Optional[float]:
@@ -107,12 +106,8 @@ def filter_bets(
 
 
 def _pnl_for_stake(stake: float, market_price: float, settle_outcome: float, fee_pct: float = POLYMARKET_TAKER_FEE) -> float:
-    if market_price <= 0:
-        return -stake
-    shares = stake / market_price
-    payout = shares * settle_outcome
-    fee = stake * fee_pct
-    return payout - stake - fee
+    pnl = compute_exit_pnl(market_price, stake, settle_outcome, fee_pct=fee_pct)
+    return pnl if pnl is not None else -stake
 
 
 def _kelly_fraction(model_prob: float, market_price: float, kelly_mult: float = 0.5) -> float:

@@ -4877,13 +4877,8 @@ def _risk_bucket_key(settled_iso: str, granularity: str) -> str:
 
 def _hold_pnl_from_row(fill_price, fill_size_usdc, match_outcome, fee):
     """Counterfactual P&L had the position been held to settlement."""
-    if fill_price is None or fill_size_usdc is None or match_outcome is None:
-        return None
-    if fill_price <= 0:
-        return None
-    shares = fill_size_usdc / fill_price
-    gross = shares * float(match_outcome)
-    return round(gross - fill_size_usdc - gross * fee, 4)
+    from src.integrations.polymarket.pnl import compute_exit_pnl
+    return compute_exit_pnl(fill_price, fill_size_usdc, match_outcome, fee_pct=fee)
 
 
 @app.route('/api/betting/risk-summary', methods=['GET'])

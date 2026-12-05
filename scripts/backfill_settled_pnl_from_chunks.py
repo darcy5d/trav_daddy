@@ -43,14 +43,12 @@ def _recompute(bet: Dict[str, Any], fee_pct: float) -> Dict[str, Any]:
     new_price = (weighted / new_fill) if new_fill > 0 else None
     if not new_price or new_price <= 0:
         return {}
-    new_shares = new_fill / new_price
+    from src.integrations.polymarket.pnl import compute_exit_pnl
 
     is_cashout = bet["cashout_triggered_at"] is not None
     if is_cashout:
         cashout_price = float(bet["cashout_price"] or 0)
-        proceeds = new_shares * cashout_price
-        fee = proceeds * fee_pct
-        new_pnl = round(proceeds - new_fill - fee, 4)
+        new_pnl = compute_exit_pnl(new_price, new_fill, cashout_price, fee_pct=fee_pct)
         return {
             "fill_size_usdc": round(new_fill, 4),
             "fill_price": round(new_price, 6),
@@ -62,12 +60,7 @@ def _recompute(bet: Dict[str, Any], fee_pct: float) -> Dict[str, Any]:
     outcome = bet["settle_outcome"]
     if outcome is None:
         return {}
-    if int(outcome) == 1:
-        gross_payout = new_shares * 1.0
-        fee = gross_payout * fee_pct
-        new_pnl = round(gross_payout - new_fill - fee, 4)
-    else:
-        new_pnl = round(-new_fill, 4)
+    new_pnl = compute_exit_pnl(new_price, new_fill, float(int(outcome)), fee_pct=fee_pct)
     return {
         "fill_size_usdc": round(new_fill, 4),
         "fill_price": round(new_price, 6),

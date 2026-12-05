@@ -20,11 +20,8 @@ Once the threshold is met, a SELL limit order is placed at the current CLOB
 midpoint.  For paper bets the CLOB call is skipped and the result is
 simulated in-DB only.
 
-P&L accounting (mirrors reconcile._compute_pnl_for_settled_bet):
-    shares      = fill_size_usdc / fill_price
-    gross       = shares * cashout_price
-    fee         = gross * POLYMARKET_TAKER_FEE   (2% taker on the SELL)
-    cashout_pnl = gross - fill_size_usdc - fee
+P&L accounting delegates to `src.integrations.polymarket.pnl`
+(taker fee `POLYMARKET_TAKER_FEE` applied to gross SELL proceeds).
 
 The cashed-out bet_ledger row is immediately marked status='settled' so the
 reconciler skips it.  It can be distinguished from a naturally-settled row by:
@@ -56,6 +53,11 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from src.integrations.polymarket import PolymarketClient
+from src.integrations.polymarket.pnl import (
+    compute_exit_pnl,
+    compute_proceeds_pnl,
+    compute_taker_fee,
+)
 from src.integrations.polymarket.sell_execution import marketable_sell
 from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
 
@@ -263,10 +265,8 @@ def _compute_cashout_pnl(
     cashout_price: float,
 ) -> float:
     """Net USD P&L from selling shares at cashout_price (signed)."""
-    shares = fill_size_usdc / fill_price
-    gross = shares * cashout_price
-    fee = gross * POLYMARKET_TAKER_FEE
-    return round(gross - fill_size_usdc - fee, 4)
+    pnl = compute_exit_pnl(fill_price, fill_size_usdc, cashout_price)
+    return pnl if pnl is not None else 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -475,8 +475,8 @@ def execute_cashout(
     # --- Book only the filled tranche ---
     filled_fraction = min(1.0, filled_shares / total_shares) if total_shares > 0 else 0.0
     entry_cost_sold = fill_size_usdc * filled_fraction
-    fee = proceeds * POLYMARKET_TAKER_FEE
-    cashout_pnl = round(proceeds - entry_cost_sold - fee, 4)
+    fee = compute_taker_fee(proceeds)
+    cashout_pnl = compute_proceeds_pnl(entry_cost_sold, proceeds)
     return_ratio = avg_price / fill_price if fill_price else 0.0
     is_full = filled_fraction >= 1.0 - 1e-6
 

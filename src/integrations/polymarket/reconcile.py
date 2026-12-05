@@ -352,6 +352,9 @@ def _format_from_bet(
     return None
 
 
+from src.integrations.polymarket.pnl import compute_exit_pnl
+
+
 def _compute_pnl_for_settled_bet(
     fill_price: Optional[float],
     fill_size_usdc: Optional[float],
@@ -359,14 +362,7 @@ def _compute_pnl_for_settled_bet(
     fee_pct: float = POLYMARKET_TAKER_FEE,
 ) -> Optional[float]:
     """Net USD P&L (signed) for a filled bet whose outcome is now known."""
-    if fill_price is None or fill_size_usdc is None:
-        return None
-    if fill_price <= 0:
-        return None
-    shares = fill_size_usdc / fill_price
-    gross_payout = shares * float(settle_outcome)
-    fee = gross_payout * fee_pct  # fee on proceeds, not on stake (no fee on a loss)
-    return round(gross_payout - fill_size_usdc - fee, 4)
+    return compute_exit_pnl(fill_price, fill_size_usdc, settle_outcome, fee_pct=fee_pct)
 
 
 def _finalize_stale_proposed_bets(conn: sqlite3.Connection) -> int:

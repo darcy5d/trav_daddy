@@ -32,6 +32,7 @@ from src.integrations.polymarket.order_audit import (
     record_order_filled,
     record_order_placed,
 )
+from src.integrations.polymarket.pnl import compute_proceeds_pnl, compute_taker_fee
 from src.integrations.polymarket.sell_execution import marketable_sell
 from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
 
@@ -407,8 +408,7 @@ def reduce_position(
             return {"success": False, "reason": "rounded-to-zero-shares"}
 
         proceeds = shares_to_sell * current_price
-        fee = proceeds * POLYMARKET_TAKER_FEE
-        realized_pnl = round(proceeds - reduce_usdc - fee, 4)
+        realized_pnl = compute_proceeds_pnl(reduce_usdc, proceeds)
 
         # dry_run is a pure preview: never touches the CLOB or the ledger.
         if dry_run:
@@ -459,8 +459,8 @@ def reduce_position(
         # ledger only shrinks by what truly sold.
         f_actual = min(1.0, filled_shares / total_shares) if total_shares > 0 else 0.0
         entry_cost_removed = total_entry * f_actual
-        fee = proceeds * POLYMARKET_TAKER_FEE
-        realized_pnl = round(proceeds - entry_cost_removed - fee, 4)
+        fee = compute_taker_fee(proceeds)
+        realized_pnl = compute_proceeds_pnl(entry_cost_removed, proceeds)
 
         logger.info(
             f"Rebalance SELL filled: {strategy_label} {fixture_key} {side_label} "
