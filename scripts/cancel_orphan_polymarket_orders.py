@@ -33,10 +33,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def cancel_orphans(dry_run: bool = False) -> Dict[str, Any]:
     from src.data.database import get_connection, get_db_connection
     from src.integrations.polymarket import PolymarketClient

@@ -20,13 +20,11 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from src.utils.time_utils import utc_now_iso
+
 logger = logging.getLogger(__name__)
 
 VALID_FLOW_TYPES = ("deposit", "withdrawal")
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _wallet_cash_usdc() -> Optional[float]:
@@ -99,7 +97,7 @@ def record_flow(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
-            ts or _now_iso(), flow_type, float(amount_usdc),
+            ts or utc_now_iso(), flow_type, float(amount_usdc),
             wallet_cash_before, wallet_cash_after, portfolio,
             tx_hash, source, note,
         ),

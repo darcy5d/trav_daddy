@@ -24,14 +24,12 @@ from typing import Dict, Any, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.utils.time_utils import utc_now_iso
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
 THRESHOLD_USDC = 0.02
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _recompute(bet: Dict[str, Any], fee_pct: float) -> Dict[str, Any]:
@@ -82,7 +80,7 @@ def backfill(dry_run: bool = False) -> Dict[str, Any]:
     from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
 
     summary: Dict[str, Any] = {"n_examined": 0, "n_updated": 0, "rows": []}
-    now = _utc_now_iso()
+    now = utc_now_iso()
 
     with get_db_connection() as conn:
         rows = conn.execute(

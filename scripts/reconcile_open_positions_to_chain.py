@@ -41,6 +41,7 @@ import sqlite3
 
 from config import DATABASE_PATH
 from src.integrations.polymarket import PolymarketClient
+from src.utils.time_utils import utc_now_iso
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -51,10 +52,6 @@ logger = logging.getLogger(__name__)
 REL_TOLERANCE = 0.02   # 2%
 ABS_TOLERANCE_SHARES = 2.0
 DUST_SHARES = 1.0      # on-chain holding below this => treat as fully exited
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _f(v: Any) -> float:
@@ -134,7 +131,7 @@ def _plan_token(token: str, rows: List[sqlite3.Row], onchain_shares: float) -> D
 
 
 def _apply(conn: sqlite3.Connection, plan: Dict[str, Any]) -> None:
-    now = _now()
+    now = utc_now_iso()
     if plan["action"] == "scale":
         for r in plan["rows"]:
             new_fill = round(_f(r["fill_size_usdc"]) * plan["scale"], 6)
@@ -188,7 +185,7 @@ def main() -> int:
 
     print()
     print("=" * 104)
-    print(f"OPEN POSITION TRUE-UP {'[APPLY]' if args.apply else '[DRY-RUN]'} — {_now()}")
+    print(f"OPEN POSITION TRUE-UP {'[APPLY]' if args.apply else '[DRY-RUN]'} — {utc_now_iso()}")
     print("=" * 104)
     print(f"  {'side':<16} {'action':<7} {'rows':>4} {'ledgerSh':>10} {'chainSh':>10} "
           f"{'ledger$':>10} {'new$':>10} {'removed$':>10}")

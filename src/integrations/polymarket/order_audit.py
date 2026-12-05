@@ -30,11 +30,9 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from src.utils.time_utils import utc_now_iso
+
 logger = logging.getLogger(__name__)
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _safe(fn):
@@ -79,7 +77,7 @@ def record_order_placed(
     """Insert a row for a freshly posted order. Idempotent on polymarket_order_id."""
     if not polymarket_order_id:
         return
-    now = _utc_now_iso()
+    now = utc_now_iso()
     c, own = _get_conn(conn)
     try:
         c.execute(
@@ -135,7 +133,7 @@ def record_order_filled(
     """Mark an order as filled in history. Adds the row if it doesn't exist yet."""
     if not polymarket_order_id:
         return
-    now = _utc_now_iso()
+    now = utc_now_iso()
     c, own = _get_conn(conn)
     try:
         c.execute(
@@ -171,7 +169,7 @@ def record_order_cancelled(
     """Mark an order as cancelled with a reason tag. No-op for already-filled rows."""
     if not polymarket_order_id:
         return
-    now = _utc_now_iso()
+    now = utc_now_iso()
     c, own = _get_conn(conn)
     try:
         c.execute(
@@ -207,7 +205,7 @@ def record_order_replaced_by_reprice(
     """
     if not old_order_id:
         return
-    now = _utc_now_iso()
+    now = utc_now_iso()
     c, own = _get_conn(conn)
     try:
         c.execute(
@@ -243,7 +241,7 @@ def record_order_error(
     conn: Optional[sqlite3.Connection] = None,
 ) -> None:
     """Record an order-placement error. Creates a history row even when no oid was returned."""
-    now = _utc_now_iso()
+    now = utc_now_iso()
     oid = str(polymarket_order_id or f"error:{bet_id or '?'}:{now}")
     c, own = _get_conn(conn)
     try:

@@ -34,15 +34,12 @@ from src.integrations.polymarket.order_audit import (
 )
 from src.integrations.polymarket.sell_execution import marketable_sell
 from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
+from src.utils.time_utils import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
 POLYMARKET_MIN_ORDER_USDC = 5.0
 POLYMARKET_MIN_SHARES = 5.0  # Polymarket enforces >= 5 shares per order
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _uncapped_kelly_stake(
@@ -124,7 +121,7 @@ def place_bet(
 
     from src.data.database import get_connection
 
-    proposed_at = _utc_now_iso()
+    proposed_at = utc_now_iso()
     fees_est = round(size_usdc * POLYMARKET_TAKER_FEE, 4)
     kelly_uncapped_stake = _uncapped_kelly_stake(
         bankroll_at_proposal, model_prob, market_price_at_proposal, strategy_label
@@ -215,7 +212,7 @@ def place_bet(
         }
 
     # Step 4: update ledger row
-    placed_at = _utc_now_iso()
+    placed_at = utc_now_iso()
     order_id = (placement_response or {}).get("orderID") or (placement_response or {}).get("orderId")
     fill_price = None
     fill_size_usdc = None
@@ -469,7 +466,7 @@ def reduce_position(
             f"(remainder_cancelled={sell.get('remainder_cancelled')})"
         )
 
-        now = _utc_now_iso()
+        now = utc_now_iso()
 
         # --- Decrement BUY rows' open stake pro-rata by the ACTUAL fill ---
         # Also accumulate exit_cost_usdc so the TWAP fill reconcile in
@@ -662,7 +659,7 @@ def place_bet_twap(
 
     from src.data.database import get_connection
 
-    proposed_at = _utc_now_iso()
+    proposed_at = utc_now_iso()
     fees_est = round(size_usdc * POLYMARKET_TAKER_FEE, 4)
     kelly_uncapped_stake = _uncapped_kelly_stake(
         bankroll_at_proposal, model_prob, market_price_at_proposal, strategy_label

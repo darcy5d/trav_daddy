@@ -69,6 +69,7 @@ from src.integrations.polymarket.crex_xi import (
 from src.integrations.odds.polymarket_compare import PolymarketComparisonService
 from src.api.crex_scraper import CREXScraper
 from src.utils.name_matcher import match_abbreviated_name
+from src.utils.time_utils import utc_now_iso
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -672,7 +673,7 @@ def _process_twap_plans(dry_run: bool = False) -> Dict[str, Any]:
         if plan["status"] == "pending":
             cur.execute(
                 "UPDATE order_plans SET status = 'executing', updated_at = ? WHERE plan_id = ?",
-                (_utc_now_iso(), plan_id),
+                (utc_now_iso(), plan_id),
             )
             conn.commit()
 
@@ -705,7 +706,7 @@ def _process_twap_plans(dry_run: bool = False) -> Dict[str, Any]:
         # Update plan filled counts
         cur.execute(
             "UPDATE order_plans SET chunks_filled = ?, filled_size_usdc = ?, updated_at = ? WHERE plan_id = ?",
-            (current_filled, filled_usdc, _utc_now_iso(), plan_id),
+            (current_filled, filled_usdc, utc_now_iso(), plan_id),
         )
         conn.commit()
 
@@ -785,7 +786,7 @@ def _process_twap_plans(dry_run: bool = False) -> Dict[str, Any]:
                 size_shares=size_shares,
             )
             order_id = resp.get("orderID") or resp.get("orderId") or resp.get("id")
-            placed_at = _utc_now_iso()
+            placed_at = utc_now_iso()
 
             cur.execute(
                 """
@@ -957,7 +958,7 @@ def _resize_plan_to_bankroll(
             updated_at = ?
         WHERE plan_id = ?
         """,
-        (new_stake, new_stake, reset_count, _utc_now_iso(), plan["plan_id"]),
+        (new_stake, new_stake, reset_count, utc_now_iso(), plan["plan_id"]),
     )
     conn.commit()
     logger.info(f"  reset {reset_count} placed chunk(s) to pending at ${new_stake:.2f}")
@@ -1150,7 +1151,7 @@ def _mark_chunk_filled(conn, cur, chunk_id: int, resp: Optional[Dict[str, Any]])
             fill_size = chunk_row["size_usdc"]
         order_id = chunk_row["polymarket_order_id"]
 
-    filled_at = _utc_now_iso()
+    filled_at = utc_now_iso()
     cur.execute(
         """
         UPDATE order_chunks
@@ -1309,7 +1310,7 @@ def _finalize_plan(conn, cur, plan_id: int) -> None:
         SET status = ?, chunks_filled = ?, filled_size_usdc = ?, avg_fill_price = ?, updated_at = ?
         WHERE plan_id = ?
         """,
-        (final_status, filled_count, total_filled_usdc, avg_fill, _utc_now_iso(), plan_id),
+        (final_status, filled_count, total_filled_usdc, avg_fill, utc_now_iso(), plan_id),
     )
 
     # Update the corresponding bet_ledger row
@@ -1337,7 +1338,7 @@ def _finalize_plan(conn, cur, plan_id: int) -> None:
                 WHERE bet_id = ?
                   AND status IN ('proposed', 'cancelled', 'placed')
                 """,
-                (_utc_now_iso(), avg_fill, total_filled_usdc, _utc_now_iso(), primary_oid, bet_id),
+                (utc_now_iso(), avg_fill, total_filled_usdc, utc_now_iso(), primary_oid, bet_id),
             )
         else:
             cur.execute(
@@ -1350,10 +1351,6 @@ def _finalize_plan(conn, cur, plan_id: int) -> None:
         f"TWAP plan #{plan_id} finalized: status={final_status}, "
         f"filled={filled_count} chunks, ${total_filled_usdc:.2f} @ avg={avg_fill or 0:.4f}"
     )
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def run_single_iteration(
