@@ -616,11 +616,14 @@ def scan_for_cashouts(
             "errors":      [(bet_id, message), ...],
         }
     """
-    own_conn = False
     if conn is None:
-        from src.data.database import get_connection
-        conn = get_connection()
-        own_conn = True
+        from src.data.database import get_db_connection
+        with get_db_connection() as owned_conn:
+            return scan_for_cashouts(
+                conn=owned_conn,
+                poly_client=poly_client,
+                dry_run=dry_run,
+            )
 
     if poly_client is None:
         poly_client = PolymarketClient()
@@ -727,9 +730,6 @@ def scan_for_cashouts(
             )
         else:
             errors.append((bet_id, result.get("error", "unknown error")))
-
-    if own_conn:
-        conn.close()
 
     # Heartbeat so the risk gate knows exits are running and the CLOB is
     # reachable before it opens any new live exposure.

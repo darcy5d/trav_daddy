@@ -747,11 +747,13 @@ def reconcile_pending_bets(
             "errors": [(bet_id, message), ...]
         }
     """
-    own_conn = False
     if conn is None:
-        from src.data.database import get_connection
-        conn = get_connection()
-        own_conn = True
+        from src.data.database import get_db_connection
+        with get_db_connection() as owned_conn:
+            return reconcile_pending_bets(
+                conn=owned_conn,
+                poly_client=poly_client,
+            )
 
     if poly_client is None:
         poly_client = PolymarketClient()
@@ -949,9 +951,6 @@ def reconcile_pending_bets(
         n_cashout_resolved = _resolve_cashout_match_outcomes(conn)
     except Exception as exc:
         logger.warning(f"Cashout match-outcome resolution failed: {exc}")
-
-    if own_conn:
-        conn.close()
 
     return {
         "n_checked": n_checked,

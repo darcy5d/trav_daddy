@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import BETTING_CONFIG
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.polymarket.upcoming import (
     TOURNAMENT_PREFIX_MAP,
@@ -175,7 +175,7 @@ def build_report(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         by_prefix[ev["tournament_prefix"]].append(ev)
 
     report: List[Dict[str, Any]] = []
-    with get_connection() as conn:
+    with get_db_connection() as conn:
         for prefix, fixtures in sorted(by_prefix.items()):
             fmt = fixtures[0].get("format", "T20")
             gender = fixtures[0].get("gender", "male")
