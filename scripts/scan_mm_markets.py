@@ -37,8 +37,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from src.data.database import get_db_connection, init_mm_snapshots
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.polymarket.rewards import summarize_market_rewards

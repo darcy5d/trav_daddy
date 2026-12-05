@@ -25,7 +25,6 @@ from bs4 import BeautifulSoup
 
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from src.data.database import get_connection
 from src.data.venue_normalizer import venue_similarity, get_canonical_venue_name, normalize_venue_name as normalize_venue_global

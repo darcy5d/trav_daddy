@@ -17,7 +17,6 @@ import pickle
 import time
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from src.models.matchups import MatchupDatabase
 from src.features.venue_stats import VenueStatsBuilder

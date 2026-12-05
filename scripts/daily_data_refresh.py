@@ -42,13 +42,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
 
-from config import DATABASE_PATH, RAW_DATA_DIR  # noqa: E402
-from src.data.database import get_db_connection  # noqa: E402
-from src.data.downloader import download_cricsheet_data  # noqa: E402
-from src.data.ingest import ingest_matches  # noqa: E402
-from src.elo.calculator_v3 import calculate_all_elos_v3  # noqa: E402
+from config import DATABASE_PATH, RAW_DATA_DIR
+from src.data.database import get_db_connection
+from src.data.downloader import download_cricsheet_data
+from src.data.ingest import ingest_matches
+from src.elo.calculator_v3 import calculate_all_elos_v3
 
 
 LOG_DIR = REPO_ROOT / "logs"

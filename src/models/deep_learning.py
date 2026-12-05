@@ -16,8 +16,6 @@ from typing import Optional, Dict, List, Tuple, Any
 from datetime import datetime
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
 from config import MODEL_CONFIG, BASE_DIR
 
 logger = logging.getLogger(__name__)

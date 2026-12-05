@@ -21,8 +21,6 @@ import logging
 from pathlib import Path
 from datetime import datetime, timedelta
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from config import DATABASE_PATH
 from src.data.database import get_db_connection
 

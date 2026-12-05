@@ -23,7 +23,7 @@ import pytest
 
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
-from src.models.vectorized_nn_sim_v3 import (  # noqa: E402
+from src.models.vectorized_nn_sim_v3 import (
     COL_CHOSE_TO_BAT,
     COL_TOSS_WON_BY_BATTING,
     COL_XI_OVERLAP,

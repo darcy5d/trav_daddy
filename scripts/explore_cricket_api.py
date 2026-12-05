@@ -13,9 +13,6 @@ import json
 import requests
 from pathlib import Path
 
-# Add parent to path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from config import CRICKET_DATA_API_KEY, CRICKET_DATA_BASE_URL
 
 def test_endpoint(endpoint: str, params: dict = None, description: str = "") -> dict:

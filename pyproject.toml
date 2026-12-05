@@ -1,3 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trav-daddy"
+version = "0.1.0"
+description = "Cricket prediction models, simulation, and Polymarket trading pipeline"
+requires-python = ">=3.11"
+
+[tool.setuptools]
+py-modules = ["config"]
+
+[tool.setuptools.packages.find]
+include = ["src*", "app*", "scripts*"]
+
 [tool.ruff]
 target-version = "py311"
 
@@ -7,4 +23,5 @@ target-version = "py311"
 # - F601: duplicate dictionary key literals
 # - E722: bare `except:` clauses that swallow KeyboardInterrupt / SystemExit
 # - DTZ003 / DTZ004: naive UTC timestamps via datetime.utcnow() / utcfromtimestamp()
-select = ["F821", "F823", "F601", "E722", "DTZ003", "DTZ004"]
+# - RUF100: unused `# noqa` directives so dead suppressions cannot creep back
+select = ["F821", "F823", "F601", "E722", "DTZ003", "DTZ004", "RUF100"]

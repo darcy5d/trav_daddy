@@ -11,7 +11,6 @@ from pathlib import Path
 import sys
 
 project_root = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(project_root))
 
 from src.data.database import get_connection
 from src.data.venue_normalizer import venue_similarity

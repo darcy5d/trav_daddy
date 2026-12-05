@@ -36,10 +36,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from config import DATABASE_PATH  # noqa: E402
-from src.data.database import get_connection, get_db_connection, init_franchise_tables  # noqa: E402
+from config import DATABASE_PATH
+from src.data.database import get_connection, get_db_connection, init_franchise_tables
 
 logging.basicConfig(
     level=logging.INFO,
@@ -261,7 +259,7 @@ def main() -> int:
 
     # Recalc - this is the heavy step. The calculator's force_recalculate=True
     # branch wipes non-snapshot history and current_elo before iterating.
-    from src.elo.calculator_v3 import calculate_all_elos_v3  # noqa: E402
+    from src.elo.calculator_v3 import calculate_all_elos_v3
 
     logger.info("Starting full ELO recalc (force_recalculate=True). This can take 30+ minutes on large DBs.")
     t0 = time.time()

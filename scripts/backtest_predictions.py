@@ -19,9 +19,6 @@ from typing import Dict, List, Tuple, Optional
 import argparse
 import logging
 
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from src.models.vectorized_nn_sim import VectorizedNNSimulator
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')

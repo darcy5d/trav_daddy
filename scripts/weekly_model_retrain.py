@@ -35,10 +35,9 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT))
 
-from config import DATABASE_PATH  # noqa: E402
-from src.data.database import get_db_connection, get_model_versions  # noqa: E402
+from config import DATABASE_PATH
+from src.data.database import get_db_connection, get_model_versions
 
 
 LOG_DIR = REPO_ROOT / "logs"
@@ -216,7 +215,7 @@ def run_retrain(
 
     # ----- Run full retrain pipeline -----
     try:
-        from scripts.full_retrain import run_full_pipeline  # noqa: E402
+        from scripts.full_retrain import run_full_pipeline
     except ImportError:
         try:
             # Fallback: import relative to REPO_ROOT already on sys.path

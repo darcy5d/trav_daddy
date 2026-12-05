@@ -33,8 +33,6 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from config import BETTING_CONFIG
 from src.data.database import get_connection
 from src.integrations.polymarket import PolymarketClient

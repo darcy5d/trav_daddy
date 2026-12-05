@@ -41,7 +41,6 @@ import time
 import multiprocessing
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 import tensorflow as tf
 try:

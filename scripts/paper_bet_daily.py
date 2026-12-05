@@ -33,8 +33,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from src.data.database import get_connection, get_db_connection
 from src.integrations.polymarket.paper_strategies import (
     STRATEGIES,

@@ -34,25 +34,23 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 try:
     import keras
-    import tensorflow as tf  # noqa: F401
+    import tensorflow as tf
 except ImportError:  # pragma: no cover
     raise SystemExit("Training v3 requires tensorflow + keras")
 
-from src.features.ball_training_data_v3 import (  # noqa: E402
+from src.features.ball_training_data_v3 import (
     CONTINUOUS_COLUMNS,
     ID_COLUMNS,
 )
-from src.features.ball_training_data_v2 import (  # noqa: E402
+from src.features.ball_training_data_v2 import (
     FORMAT_ID,
     GENDER_ID,
     NUM_CLASSES_V2,
     LABEL_NAMES,
 )
-from src.models.cricket_model_v3 import (  # noqa: E402
+from src.models.cricket_model_v3 import (
     CricketModelV3Config,
     ROUTE_KEYS,
     build_cricket_model_v3,
@@ -64,7 +62,7 @@ from src.models.cricket_model_v3 import (  # noqa: E402
 
 # Re-use V2's training utilities directly (load_npz, splits, masks, etc.)
 # Identical logic; only paths and import sources differ.
-from scripts.train_cricket_model_v2 import (  # noqa: E402
+from scripts.train_cricket_model_v2 import (
     load_npz,
     concat_genders,
     chronological_split,

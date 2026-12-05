@@ -23,7 +23,7 @@ Save trained weights to `data/models/v3/cricket_model_v3.keras`.
 from __future__ import annotations
 
 # Re-export every V2 helper unchanged so v3 callers have one import surface
-from src.models.cricket_model_v2 import (  # noqa: F401
+from src.models.cricket_model_v2 import (
     NUM_CLASSES_V2,
     ROUTE_KEYS,
     DEFAULT_DIM_BATTER,
@@ -38,6 +38,26 @@ from src.models.cricket_model_v2 import (  # noqa: F401
     apply_vocab,
     vocabs_from_npz,
 )
+
+__all__ = [
+    "NUM_CLASSES_V2",
+    "ROUTE_KEYS",
+    "DEFAULT_DIM_BATTER",
+    "DEFAULT_DIM_BOWLER",
+    "DEFAULT_DIM_VENUE",
+    "DEFAULT_DIM_TEAM",
+    "CricketModelV2Config",
+    "build_cricket_model_v2",
+    "routed_cce_loss_fn",
+    "over_nll_loss_fn",
+    "build_vocab",
+    "apply_vocab",
+    "vocabs_from_npz",
+    "N_CONTINUOUS_V3",
+    "CricketModelV3Config",
+    "make_v3_config",
+    "build_cricket_model_v3",
+]
 
 
 # V3 default for state vector length. Must match the length of

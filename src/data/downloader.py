@@ -17,9 +17,6 @@ from typing import Optional
 import requests
 from tqdm import tqdm
 
-# Add project root to path for imports
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
 from config import DATA_SOURCES, RAW_DATA_DIR
 
 # Configure logging

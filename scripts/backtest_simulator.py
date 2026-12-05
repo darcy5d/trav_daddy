@@ -31,10 +31,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from src.data.database import get_connection, get_db_connection, init_franchise_tables  # noqa: E402
-from src.models.backtest import (  # noqa: E402
+from src.data.database import get_connection, get_db_connection, init_franchise_tables
+from src.models.backtest import (
     BacktestRow,
     compute_metrics,
     load_holdout_matches,

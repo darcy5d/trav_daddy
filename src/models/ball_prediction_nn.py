@@ -36,7 +36,6 @@ from pathlib import Path
 import pickle
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 # Import TensorFlow/Keras
 # TensorFlow 2.16+ uses keras 3.x which is a standalone package

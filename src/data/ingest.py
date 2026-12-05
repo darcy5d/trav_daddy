@@ -13,8 +13,6 @@ from typing import Optional, Dict, Any, List
 
 from tqdm import tqdm
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
 from config import RAW_DATA_DIR, MIN_MATCH_DATE
 from src.data.database import (
     get_db_connection,

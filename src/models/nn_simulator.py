@@ -19,7 +19,6 @@ from pathlib import Path
 import pickle
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from src.models.ball_prediction_nn import BallPredictionModel, OUTCOME_NAMES
 from src.features.player_distributions import PlayerDistributionBuilder

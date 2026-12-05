@@ -18,7 +18,6 @@ import time
 from pathlib import Path
 
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from src.models.vectorized_nn_sim import VectorizedNNSimulator
 from src.models.fast_lookup_sim import FastLookupSimulator

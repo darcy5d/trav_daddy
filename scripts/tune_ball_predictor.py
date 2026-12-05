@@ -54,7 +54,6 @@ os.environ['TF_XLA_FLAGS'] = '--tf_xla_auto_jit=0'
 
 # Add project root to path
 project_root = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(project_root))
 
 import numpy as np
 

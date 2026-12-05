@@ -36,11 +36,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
 # Reuse the existing harness plumbing (fetch + ts parsing + BetRecord).
-_bic = importlib.import_module("backtest_inplay_cashout")
+from scripts import backtest_inplay_cashout as _bic
 BetRecord = _bic.BetRecord
 _fetch_settled_bets = _bic._fetch_settled_bets
 _parse_ts = _bic._parse_ts

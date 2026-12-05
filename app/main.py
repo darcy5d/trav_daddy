@@ -43,8 +43,6 @@ except (AttributeError, RuntimeError):
 from flask import Flask, render_template, request, jsonify
 from flask_cors import CORS
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from config import DATABASE_PATH, CRICSHEET_MATCHES_URL, FlaskConfig
 from src.data.database import get_connection, get_db_connection
 from src.features.toss_stats import TossSimulator
@@ -7367,14 +7365,7 @@ def start_model_retrain():
     """
     try:
         from src.utils.job_manager import start_job
-        import sys
-        from pathlib import Path
-        
-        # Add scripts to path
-        scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
-        sys.path.insert(0, str(scripts_dir))
-        
-        from full_retrain import run_full_pipeline
+        from scripts.full_retrain import run_full_pipeline
         
         data = request.get_json() or {}
         mode = data.get('mode', 'quick')
@@ -7443,13 +7434,7 @@ def start_hyperband_tune():
     """
     try:
         from src.utils.job_manager import start_job
-        import sys
-        from pathlib import Path
-
-        scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
-        sys.path.insert(0, str(scripts_dir))
-
-        from tune_ball_predictor import run_tuner
+        from scripts.tune_ball_predictor import run_tuner
 
         data = request.get_json() or {}
         fmt    = data.get('format',    'T20')

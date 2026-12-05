@@ -29,9 +29,7 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from src.models.calibration import (  # noqa: E402
+from src.models.calibration import (
     CalibrationBundle,
     fit_platt,
 )
