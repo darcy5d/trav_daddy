@@ -14,7 +14,7 @@ For each upcoming Polymarket cricket fixture (next ~96h), the scanner:
 
 Settlements are reconciled by querying Polymarket's `/prices-history` for
 each open paper bet and detecting when the outcome token resolves to 0.0
-or 1.0. P&L is computed using a 2% taker-fee assumption and added back to
+or 1.0. P&L is computed using `POLYMARKET_TAKER_FEE` on gross proceeds and added back to
 the strategy's bankroll.
 
 ## Strategies (each starts at $1000 paper bankroll)
@@ -106,7 +106,7 @@ and simulates a SELL for paper bets — no actual CLOB call is made, but the
 
 - `cashout_triggered_at` — timestamp the threshold was met
 - `cashout_price` — the CLOB midpoint at the time
-- `cashout_pnl_usdc` — realised P&L (net of 2% taker fee)
+- `cashout_pnl_usdc` — realised P&L (net of `POLYMARKET_TAKER_FEE` on gross proceeds)
 - `cashout_threshold_used` — the ratio that fired (e.g. 1.25x)
 - `status = 'settled'` — marked immediately so reconciler skips it
 

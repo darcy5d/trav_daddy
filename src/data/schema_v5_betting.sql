@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS bet_ledger (
     -- Order details
     side TEXT NOT NULL,                  -- BUY / SELL
     size_usdc REAL NOT NULL,             -- USD-equivalent stake at proposal
-    fees_estimated_usdc REAL,            -- 2% taker fee estimate
+    fees_estimated_usdc REAL,            -- taker fee estimate (POLYMARKET_TAKER_FEE)
 
     -- Fill details (populated on placement / fill)
     fill_price REAL,                     -- realised average price across partials

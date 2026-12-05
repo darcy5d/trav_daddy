@@ -90,10 +90,9 @@ def _parse_ts(iso: Optional[str]) -> Optional[int]:
 
 
 def _cashout_pnl(fill_price: float, fill_size_usdc: float, sell_price: float) -> float:
-    shares = fill_size_usdc / fill_price
-    gross = shares * sell_price
-    fee = gross * POLYMARKET_TAKER_FEE
-    return round(gross - fill_size_usdc - fee, 4)
+    from src.integrations.polymarket.pnl import compute_exit_pnl
+    pnl = compute_exit_pnl(fill_price, fill_size_usdc, sell_price)
+    return pnl if pnl is not None else 0.0
 
 
 def _fetch_bets(conn, days: int, bet_kind: Optional[str], min_stake: float) -> List[Bet]:
