@@ -13,7 +13,7 @@ import sys
 project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.data.venue_normalizer import venue_similarity
 
 
@@ -22,18 +22,17 @@ def _norm(s: str) -> str:
 
 
 def find_duplicate_candidates(threshold: float = 0.88):
-    conn = get_connection()
-    cur = conn.cursor()
-    cur.execute("PRAGMA table_info(venues)")
-    columns = {row["name"] for row in cur.fetchall()}
-    has_state = "state" in columns
+    with get_db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("PRAGMA table_info(venues)")
+        columns = {row["name"] for row in cur.fetchall()}
+        has_state = "state" in columns
 
-    if has_state:
-        cur.execute("SELECT venue_id, name, city, country, state FROM venues ORDER BY country, state, city, name")
-    else:
-        cur.execute("SELECT venue_id, name, city, country, '' AS state FROM venues ORDER BY country, city, name")
-    rows = cur.fetchall()
-    conn.close()
+        if has_state:
+            cur.execute("SELECT venue_id, name, city, country, state FROM venues ORDER BY country, state, city, name")
+        else:
+            cur.execute("SELECT venue_id, name, city, country, '' AS state FROM venues ORDER BY country, city, name")
+        rows = cur.fetchall()
 
     by_bucket = {}
     for r in rows:

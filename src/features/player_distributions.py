@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import DATABASE_PATH
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -103,90 +103,88 @@ class PlayerDistributionBuilder:
         Args:
             min_balls: Minimum balls to include a player (default 10)
         """
-        conn = get_connection()
-        
         logger.info(f"Building player distributions for {self.format_type} {self.gender}...")
         
-        # Build BATTER distributions
-        logger.info("Computing batter distributions...")
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT 
-                d.batter_id,
-                COUNT(*) as total_balls,
-                SUM(CASE WHEN d.runs_batter = 0 AND d.is_wicket = 0 THEN 1 ELSE 0 END) as dots,
-                SUM(CASE WHEN d.runs_batter = 1 THEN 1 ELSE 0 END) as singles,
-                SUM(CASE WHEN d.runs_batter = 2 THEN 1 ELSE 0 END) as twos,
-                SUM(CASE WHEN d.runs_batter = 3 THEN 1 ELSE 0 END) as threes,
-                SUM(CASE WHEN d.runs_batter = 4 THEN 1 ELSE 0 END) as fours,
-                SUM(CASE WHEN d.runs_batter >= 6 THEN 1 ELSE 0 END) as sixes,
-                SUM(CASE WHEN d.is_wicket = 1 THEN 1 ELSE 0 END) as wickets
-            FROM deliveries d
-            JOIN innings i ON d.innings_id = i.innings_id
-            JOIN matches m ON i.match_id = m.match_id
-            WHERE m.match_type = ? AND m.gender = ?
-            GROUP BY d.batter_id
-            HAVING total_balls >= ?
-        """, (self.format_type, self.gender, min_balls))
+        with get_db_connection() as conn:
+            # Build BATTER distributions
+            logger.info("Computing batter distributions...")
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT 
+                    d.batter_id,
+                    COUNT(*) as total_balls,
+                    SUM(CASE WHEN d.runs_batter = 0 AND d.is_wicket = 0 THEN 1 ELSE 0 END) as dots,
+                    SUM(CASE WHEN d.runs_batter = 1 THEN 1 ELSE 0 END) as singles,
+                    SUM(CASE WHEN d.runs_batter = 2 THEN 1 ELSE 0 END) as twos,
+                    SUM(CASE WHEN d.runs_batter = 3 THEN 1 ELSE 0 END) as threes,
+                    SUM(CASE WHEN d.runs_batter = 4 THEN 1 ELSE 0 END) as fours,
+                    SUM(CASE WHEN d.runs_batter >= 6 THEN 1 ELSE 0 END) as sixes,
+                    SUM(CASE WHEN d.is_wicket = 1 THEN 1 ELSE 0 END) as wickets
+                FROM deliveries d
+                JOIN innings i ON d.innings_id = i.innings_id
+                JOIN matches m ON i.match_id = m.match_id
+                WHERE m.match_type = ? AND m.gender = ?
+                GROUP BY d.batter_id
+                HAVING total_balls >= ?
+            """, (self.format_type, self.gender, min_balls))
+            
+            for row in cursor.fetchall():
+                dist = OutcomeDistribution(
+                    player_id=row['batter_id'],
+                    total_balls=row['total_balls'],
+                    dots=row['dots'] or 0,
+                    singles=row['singles'] or 0,
+                    twos=row['twos'] or 0,
+                    threes=row['threes'] or 0,
+                    fours=row['fours'] or 0,
+                    sixes=row['sixes'] or 0,
+                    wickets=row['wickets'] or 0
+                )
+                self.batter_distributions[row['batter_id']] = dist
+            
+            logger.info(f"Built distributions for {len(self.batter_distributions)} batters")
+            
+            # Build BOWLER distributions
+            logger.info("Computing bowler distributions...")
+            cursor.execute("""
+                SELECT 
+                    d.bowler_id,
+                    COUNT(*) as total_balls,
+                    SUM(CASE WHEN d.runs_batter = 0 AND d.is_wicket = 0 THEN 1 ELSE 0 END) as dots,
+                    SUM(CASE WHEN d.runs_batter = 1 THEN 1 ELSE 0 END) as singles,
+                    SUM(CASE WHEN d.runs_batter = 2 THEN 1 ELSE 0 END) as twos,
+                    SUM(CASE WHEN d.runs_batter = 3 THEN 1 ELSE 0 END) as threes,
+                    SUM(CASE WHEN d.runs_batter = 4 THEN 1 ELSE 0 END) as fours,
+                    SUM(CASE WHEN d.runs_batter >= 6 THEN 1 ELSE 0 END) as sixes,
+                    SUM(CASE WHEN d.is_wicket = 1 THEN 1 ELSE 0 END) as wickets,
+                    SUM(CASE WHEN d.extras_wides > 0 THEN 1 ELSE 0 END) as wides,
+                    SUM(CASE WHEN d.extras_noballs > 0 THEN 1 ELSE 0 END) as noballs
+                FROM deliveries d
+                JOIN innings i ON d.innings_id = i.innings_id
+                JOIN matches m ON i.match_id = m.match_id
+                WHERE m.match_type = ? AND m.gender = ?
+                GROUP BY d.bowler_id
+                HAVING total_balls >= ?
+            """, (self.format_type, self.gender, min_balls))
+            
+            for row in cursor.fetchall():
+                dist = OutcomeDistribution(
+                    player_id=row['bowler_id'],
+                    total_balls=row['total_balls'],
+                    dots=row['dots'] or 0,
+                    singles=row['singles'] or 0,
+                    twos=row['twos'] or 0,
+                    threes=row['threes'] or 0,
+                    fours=row['fours'] or 0,
+                    sixes=row['sixes'] or 0,
+                    wickets=row['wickets'] or 0,
+                    wides=row['wides'] or 0,
+                    noballs=row['noballs'] or 0
+                )
+                self.bowler_distributions[row['bowler_id']] = dist
+            
+            logger.info(f"Built distributions for {len(self.bowler_distributions)} bowlers")
         
-        for row in cursor.fetchall():
-            dist = OutcomeDistribution(
-                player_id=row['batter_id'],
-                total_balls=row['total_balls'],
-                dots=row['dots'] or 0,
-                singles=row['singles'] or 0,
-                twos=row['twos'] or 0,
-                threes=row['threes'] or 0,
-                fours=row['fours'] or 0,
-                sixes=row['sixes'] or 0,
-                wickets=row['wickets'] or 0
-            )
-            self.batter_distributions[row['batter_id']] = dist
-        
-        logger.info(f"Built distributions for {len(self.batter_distributions)} batters")
-        
-        # Build BOWLER distributions
-        logger.info("Computing bowler distributions...")
-        cursor.execute("""
-            SELECT 
-                d.bowler_id,
-                COUNT(*) as total_balls,
-                SUM(CASE WHEN d.runs_batter = 0 AND d.is_wicket = 0 THEN 1 ELSE 0 END) as dots,
-                SUM(CASE WHEN d.runs_batter = 1 THEN 1 ELSE 0 END) as singles,
-                SUM(CASE WHEN d.runs_batter = 2 THEN 1 ELSE 0 END) as twos,
-                SUM(CASE WHEN d.runs_batter = 3 THEN 1 ELSE 0 END) as threes,
-                SUM(CASE WHEN d.runs_batter = 4 THEN 1 ELSE 0 END) as fours,
-                SUM(CASE WHEN d.runs_batter >= 6 THEN 1 ELSE 0 END) as sixes,
-                SUM(CASE WHEN d.is_wicket = 1 THEN 1 ELSE 0 END) as wickets,
-                SUM(CASE WHEN d.extras_wides > 0 THEN 1 ELSE 0 END) as wides,
-                SUM(CASE WHEN d.extras_noballs > 0 THEN 1 ELSE 0 END) as noballs
-            FROM deliveries d
-            JOIN innings i ON d.innings_id = i.innings_id
-            JOIN matches m ON i.match_id = m.match_id
-            WHERE m.match_type = ? AND m.gender = ?
-            GROUP BY d.bowler_id
-            HAVING total_balls >= ?
-        """, (self.format_type, self.gender, min_balls))
-        
-        for row in cursor.fetchall():
-            dist = OutcomeDistribution(
-                player_id=row['bowler_id'],
-                total_balls=row['total_balls'],
-                dots=row['dots'] or 0,
-                singles=row['singles'] or 0,
-                twos=row['twos'] or 0,
-                threes=row['threes'] or 0,
-                fours=row['fours'] or 0,
-                sixes=row['sixes'] or 0,
-                wickets=row['wickets'] or 0,
-                wides=row['wides'] or 0,
-                noballs=row['noballs'] or 0
-            )
-            self.bowler_distributions[row['bowler_id']] = dist
-        
-        logger.info(f"Built distributions for {len(self.bowler_distributions)} bowlers")
-        
-        conn.close()
         self._loaded = True
     
     def get_batter_distribution(self, player_id: int) -> OutcomeDistribution:
@@ -305,58 +303,56 @@ def analyze_distributions(format_type: str = 'T20', gender: str = 'male'):
     print("TOP 10 BATTERS BY BALLS FACED")
     print("=" * 70)
     
-    conn = get_connection()
-    cursor = conn.cursor()
-    
     top_batters = sorted(
         builder.batter_distributions.values(),
         key=lambda x: x.total_balls,
         reverse=True
     )[:10]
-    
-    print(f"\n{'Name':<25} {'Balls':>7} {'SR':>7} {'Dot%':>7} {'Bdry%':>7} {'Dis%':>6}")
-    print("-" * 70)
-    
-    for dist in top_batters:
-        cursor.execute("SELECT name FROM players WHERE player_id = ?", (dist.player_id,))
-        name = cursor.fetchone()['name']
+
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+
+        print(f"\n{'Name':<25} {'Balls':>7} {'SR':>7} {'Dot%':>7} {'Bdry%':>7} {'Dis%':>6}")
+        print("-" * 70)
         
-        total = dist.total_balls
-        runs = dist.singles + 2*dist.twos + 3*dist.threes + 4*dist.fours + 6*dist.sixes
-        sr = runs * 100 / total if total > 0 else 0
-        dot_pct = dist.dots * 100 / total if total > 0 else 0
-        boundary_pct = (dist.fours + dist.sixes) * 100 / total if total > 0 else 0
-        dismissal_pct = dist.wickets * 100 / total if total > 0 else 0
+        for dist in top_batters:
+            cursor.execute("SELECT name FROM players WHERE player_id = ?", (dist.player_id,))
+            name = cursor.fetchone()['name']
+            
+            total = dist.total_balls
+            runs = dist.singles + 2*dist.twos + 3*dist.threes + 4*dist.fours + 6*dist.sixes
+            sr = runs * 100 / total if total > 0 else 0
+            dot_pct = dist.dots * 100 / total if total > 0 else 0
+            boundary_pct = (dist.fours + dist.sixes) * 100 / total if total > 0 else 0
+            dismissal_pct = dist.wickets * 100 / total if total > 0 else 0
+            
+            print(f"{name:<25} {total:>7} {sr:>7.1f} {dot_pct:>7.1f} {boundary_pct:>7.1f} {dismissal_pct:>6.1f}")
         
-        print(f"{name:<25} {total:>7} {sr:>7.1f} {dot_pct:>7.1f} {boundary_pct:>7.1f} {dismissal_pct:>6.1f}")
-    
-    # Top bowlers by balls bowled
-    print("\n" + "=" * 70)
-    print("TOP 10 BOWLERS BY BALLS BOWLED")
-    print("=" * 70)
-    
-    top_bowlers = sorted(
-        builder.bowler_distributions.values(),
-        key=lambda x: x.total_balls,
-        reverse=True
-    )[:10]
-    
-    print(f"\n{'Name':<25} {'Balls':>7} {'Econ':>7} {'Dot%':>7} {'Wkt%':>6}")
-    print("-" * 70)
-    
-    for dist in top_bowlers:
-        cursor.execute("SELECT name FROM players WHERE player_id = ?", (dist.player_id,))
-        name = cursor.fetchone()['name']
+        # Top bowlers by balls bowled
+        print("\n" + "=" * 70)
+        print("TOP 10 BOWLERS BY BALLS BOWLED")
+        print("=" * 70)
         
-        total = dist.total_balls
-        runs_conceded = dist.singles + 2*dist.twos + 3*dist.threes + 4*dist.fours + 6*dist.sixes
-        economy = runs_conceded * 6 / total if total > 0 else 0
-        dot_pct = dist.dots * 100 / total if total > 0 else 0
-        wicket_pct = dist.wickets * 100 / total if total > 0 else 0
+        top_bowlers = sorted(
+            builder.bowler_distributions.values(),
+            key=lambda x: x.total_balls,
+            reverse=True
+        )[:10]
         
-        print(f"{name:<25} {total:>7} {economy:>7.2f} {dot_pct:>7.1f} {wicket_pct:>6.2f}")
-    
-    conn.close()
+        print(f"\n{'Name':<25} {'Balls':>7} {'Econ':>7} {'Dot%':>7} {'Wkt%':>6}")
+        print("-" * 70)
+        
+        for dist in top_bowlers:
+            cursor.execute("SELECT name FROM players WHERE player_id = ?", (dist.player_id,))
+            name = cursor.fetchone()['name']
+            
+            total = dist.total_balls
+            runs_conceded = dist.singles + 2*dist.twos + 3*dist.threes + 4*dist.fours + 6*dist.sixes
+            economy = runs_conceded * 6 / total if total > 0 else 0
+            dot_pct = dist.dots * 100 / total if total > 0 else 0
+            wicket_pct = dist.wickets * 100 / total if total > 0 else 0
+            
+            print(f"{name:<25} {total:>7} {economy:>7.2f} {dot_pct:>7.1f} {wicket_pct:>6.2f}")
     
     # Show example probability vector
     if top_batters:

@@ -234,7 +234,7 @@ def save_model_version_metadata(
     try:
         import json
         import numpy as np
-        from src.data.database import save_model_version, init_model_versions_table, get_connection
+        from src.data.database import save_model_version, init_model_versions_table, get_db_connection
 
         logger.info("=" * 60)
         logger.info(f"SAVING MODEL VERSION METADATA ({format_type.upper()} / {gender.upper()})")
@@ -258,20 +258,19 @@ def save_model_version_metadata(
         X_path = data_dir / f'ball_X_{fmt}_{gender}.npy'
         training_samples = len(np.load(X_path)) if X_path.exists() else None
 
-        conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            SELECT MIN(date) as earliest, MAX(date) as latest
-            FROM matches
-            WHERE match_type = ? AND gender = ?
-            """,
-            (format_type.upper(), gender),
-        )
-        row = cursor.fetchone()
-        data_earliest_date = row['earliest'] if row else None
-        data_latest_date   = row['latest']   if row else None
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT MIN(date) as earliest, MAX(date) as latest
+                FROM matches
+                WHERE match_type = ? AND gender = ?
+                """,
+                (format_type.upper(), gender),
+            )
+            row = cursor.fetchone()
+            data_earliest_date = row['earliest'] if row else None
+            data_latest_date   = row['latest']   if row else None
 
         training_duration_seconds = int((end_time - start_time).total_seconds())
 

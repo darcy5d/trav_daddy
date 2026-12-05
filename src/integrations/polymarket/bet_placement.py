@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import math
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -122,7 +123,7 @@ def place_bet(
             "cap_remaining_deposit": decision.cap_remaining_deposit,
         }
 
-    from src.data.database import get_connection
+    from src.data.database import get_db_connection
 
     proposed_at = _utc_now_iso()
     fees_est = round(size_usdc * POLYMARKET_TAKER_FEE, 4)
@@ -131,37 +132,36 @@ def place_bet(
     )
 
     # Step 2: insert proposed row
-    conn = get_connection()
     try:
-        cur = conn.cursor()
-        cur.execute(
-            """
-            INSERT INTO bet_ledger (
-                proposed_at, match_id, fixture_key, market_type,
-                polymarket_market_id, polymarket_token_id,
-                side_label, model_prob, market_price_at_proposal, edge_pp,
-                side, size_usdc, fees_estimated_usdc,
-                status, mode, bet_kind, strategy_label,
-                bankroll_at_proposal, phase, xi_signature,
-                toss_winner_team_id, toss_chose_to, kickoff_at, model_snapshot,
-                kelly_uncapped_stake
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, 'real', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                proposed_at, match_id, fixture_key, market_type,
-                polymarket_market_id, polymarket_token_id,
-                side_label, model_prob, market_price_at_proposal, edge_pp,
-                side.upper(), size_usdc, fees_est,
-                requested_mode, strategy_label,
-                bankroll_at_proposal, phase, xi_signature,
-                toss_winner_team_id, toss_chose_to, kickoff_at, model_snapshot,
-                kelly_uncapped_stake,
-            ),
-        )
-        bet_id = cur.lastrowid
-        conn.commit()
+        with get_db_connection() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                INSERT INTO bet_ledger (
+                    proposed_at, match_id, fixture_key, market_type,
+                    polymarket_market_id, polymarket_token_id,
+                    side_label, model_prob, market_price_at_proposal, edge_pp,
+                    side, size_usdc, fees_estimated_usdc,
+                    status, mode, bet_kind, strategy_label,
+                    bankroll_at_proposal, phase, xi_signature,
+                    toss_winner_team_id, toss_chose_to, kickoff_at, model_snapshot,
+                    kelly_uncapped_stake
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, 'real', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    proposed_at, match_id, fixture_key, market_type,
+                    polymarket_market_id, polymarket_token_id,
+                    side_label, model_prob, market_price_at_proposal, edge_pp,
+                    side.upper(), size_usdc, fees_est,
+                    requested_mode, strategy_label,
+                    bankroll_at_proposal, phase, xi_signature,
+                    toss_winner_team_id, toss_chose_to, kickoff_at, model_snapshot,
+                    kelly_uncapped_stake,
+                ),
+            )
+            bet_id = cur.lastrowid
+            conn.commit()
     except Exception as exc:
-        conn.close()
         logger.error(f"Failed to insert proposed bet: {exc}")
         return {
             "success": False,
@@ -186,26 +186,27 @@ def place_bet(
     except Exception as exc:
         logger.error(f"CLOB order failed: {exc}")
         error_category = _classify_order_error(exc)
-        cur.execute(
-            """
-            UPDATE bet_ledger
-            SET status = 'errored', error_message = ?, error_category = ?
-            WHERE bet_id = ?
-            """,
-            (str(exc), error_category, bet_id),
-        )
-        conn.commit()
-        record_order_error(
-            None,
-            bet_id=bet_id,
-            token_id=polymarket_token_id,
-            side=side.upper(),
-            order_kind="fok",
-            error_category=error_category,
-            error_message=str(exc),
-            conn=conn,
-        )
-        conn.close()
+        with get_db_connection() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                UPDATE bet_ledger
+                SET status = 'errored', error_message = ?, error_category = ?
+                WHERE bet_id = ?
+                """,
+                (str(exc), error_category, bet_id),
+            )
+            conn.commit()
+            record_order_error(
+                None,
+                bet_id=bet_id,
+                token_id=polymarket_token_id,
+                side=side.upper(),
+                order_kind="fok",
+                error_category=error_category,
+                error_message=str(exc),
+                conn=conn,
+            )
         return {
             "success": False,
             "bet_id": bet_id,
@@ -251,49 +252,50 @@ def place_bet(
             if fill_size_usdc is None:
                 fill_size_usdc = placement_response.get("fillAmount") or size_usdc
 
-    cur.execute(
-        """
-        UPDATE bet_ledger
-        SET status = ?,
-            placed_at = ?,
-            polymarket_order_id = ?,
-            filled_at = CASE WHEN ?='filled' THEN ? ELSE NULL END,
-            fill_price = ?,
-            fill_size_usdc = ?
-        WHERE bet_id = ?
-        """,
-        (
-            new_status,
-            placed_at,
-            order_id,
-            new_status, placed_at,
-            fill_price,
-            fill_size_usdc,
-            bet_id,
-        ),
-    )
-    conn.commit()
-
-    if order_id:
-        record_order_placed(
-            order_id,
-            bet_id=bet_id,
-            token_id=polymarket_token_id,
-            side=side.upper(),
-            order_kind="fok",
-            size_usdc=size_usdc,
-            posted_at=placed_at,
-            conn=conn,
-        )
-        if new_status == "filled":
-            record_order_filled(
+    with get_db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            UPDATE bet_ledger
+            SET status = ?,
+                placed_at = ?,
+                polymarket_order_id = ?,
+                filled_at = CASE WHEN ?='filled' THEN ? ELSE NULL END,
+                fill_price = ?,
+                fill_size_usdc = ?
+            WHERE bet_id = ?
+            """,
+            (
+                new_status,
+                placed_at,
                 order_id,
-                fill_usdc=fill_size_usdc if fill_size_usdc is not None else size_usdc,
-                fill_price=fill_price,
-                filled_at=placed_at,
+                new_status, placed_at,
+                fill_price,
+                fill_size_usdc,
+                bet_id,
+            ),
+        )
+        conn.commit()
+
+        if order_id:
+            record_order_placed(
+                order_id,
+                bet_id=bet_id,
+                token_id=polymarket_token_id,
+                side=side.upper(),
+                order_kind="fok",
+                size_usdc=size_usdc,
+                posted_at=placed_at,
                 conn=conn,
             )
-    conn.close()
+            if new_status == "filled":
+                record_order_filled(
+                    order_id,
+                    fill_usdc=fill_size_usdc if fill_size_usdc is not None else size_usdc,
+                    fill_price=fill_price,
+                    filled_at=placed_at,
+                    conn=conn,
+                )
 
     return {
         "success": True,
@@ -358,14 +360,10 @@ def reduce_position(
     Returns a dict: success, shares_sold, proceeds_usdc, entry_cost_removed,
     realized_pnl_usdc, sell_bet_id, order_response, is_simulated.
     """
-    from src.data.database import get_connection
+    from src.data.database import get_db_connection
 
-    own_conn = False
-    if conn is None:
-        conn = get_connection()
-        own_conn = True
-
-    try:
+    conn_ctx = nullcontext(conn) if conn is not None else get_db_connection()
+    with conn_ctx as conn:
         cur = conn.cursor()
         cur.execute(
             """
@@ -571,9 +569,6 @@ def reduce_position(
             "partial": f_actual < 1.0 - 1e-6,
             "reason": reason,
         }
-    finally:
-        if own_conn:
-            conn.close()
 
 
 def place_bet_twap(
@@ -660,7 +655,7 @@ def place_bet_twap(
             "reason": decision.reason,
         }
 
-    from src.data.database import get_connection
+    from src.data.database import get_db_connection
 
     proposed_at = _utc_now_iso()
     fees_est = round(size_usdc * POLYMARKET_TAKER_FEE, 4)
@@ -668,117 +663,113 @@ def place_bet_twap(
         bankroll_at_proposal, model_prob, market_price_at_proposal, strategy_label
     )
 
-    # Step 2: insert proposed bet_ledger row (status='proposed', not placed yet)
-    conn = get_connection()
-    try:
-        cur = conn.cursor()
-        cur.execute(
-            """
-            INSERT INTO bet_ledger (
-                proposed_at, match_id, fixture_key, market_type,
-                polymarket_market_id, polymarket_token_id,
-                side_label, model_prob, market_price_at_proposal, edge_pp,
-                side, size_usdc, fees_estimated_usdc,
-                status, mode, bet_kind, strategy_label,
-                bankroll_at_proposal, phase, xi_signature,
-                toss_winner_team_id, toss_chose_to, kickoff_at, model_snapshot,
-                kelly_uncapped_stake
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, 'real', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                proposed_at, match_id, fixture_key, market_type,
-                polymarket_market_id, polymarket_token_id,
-                side_label, model_prob, market_price_at_proposal, edge_pp,
-                side.upper(), size_usdc, fees_est,
-                requested_mode, strategy_label,
-                bankroll_at_proposal, phase, xi_signature,
-                toss_winner_team_id, toss_chose_to, kickoff_at, model_snapshot,
-                kelly_uncapped_stake,
-            ),
-        )
-        bet_id = cur.lastrowid
-        conn.commit()
-    except Exception as exc:
-        conn.close()
-        logger.error(f"Failed to insert proposed TWAP bet: {exc}")
-        return {
-            "success": False,
-            "bet_id": None,
-            "plan_id": None,
-            "status": "errored",
-            "reason": f"DB insert failed: {exc}",
-        }
-
-    # Step 3: compute chunk sizing
-    if price_step_pp is None:
-        price_step_pp = float(os.getenv("TWAP_PRICE_STEP_PP", "2"))
-
-    chunk_size = min(size_usdc, best_ask_size * 0.5 * base_price)
-    chunk_size = max(chunk_size, POLYMARKET_MIN_ORDER_USDC)
-    chunks_total = max(1, math.ceil(size_usdc / chunk_size))
-    chunk_size = round(size_usdc / chunks_total, 4)
-
-    # Derive price_step dynamically: walk from base_price to max_acceptable_price
-    price_range = max_acceptable_price - base_price
-    if chunks_total > 1 and price_range > 0:
-        computed_step_pp = (price_range * 100.0) / chunks_total
-    else:
-        computed_step_pp = price_step_pp
-
-    # Step 4: write order_plan
-    try:
-        cur.execute(
-            """
-            INSERT INTO order_plans (
-                bet_ledger_id, fixture_key, strategy_label, token_id, side,
-                total_size_usdc, chunk_size_usdc, chunks_total,
-                max_acceptable_price, base_price, price_step_pp,
-                kickoff_at, model_prob, market_price_at_plan,
-                status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
-            """,
-            (
-                bet_id, fixture_key, strategy_label or "",
-                polymarket_token_id, side.upper(),
-                size_usdc, chunk_size, chunks_total,
-                max_acceptable_price, base_price, computed_step_pp,
-                kickoff_at, model_prob, market_price_at_proposal,
-                proposed_at,
-            ),
-        )
-        plan_id = cur.lastrowid
-
-        # Step 5: pre-compute chunk schedule
-        for i in range(chunks_total):
-            limit_price = base_price + ((i + 1) * computed_step_pp / 100.0)
-            limit_price = min(limit_price, max_acceptable_price)
-            limit_price = round(limit_price, 4)
-            this_chunk_usdc = chunk_size if i < chunks_total - 1 else round(size_usdc - chunk_size * (chunks_total - 1), 4)
-            size_shares = max(round(this_chunk_usdc / limit_price, 4), POLYMARKET_MIN_SHARES) if limit_price > 0 else 0
-
+    with get_db_connection() as conn:
+        # Step 2: insert proposed bet_ledger row (status='proposed', not placed yet)
+        try:
+            cur = conn.cursor()
             cur.execute(
                 """
-                INSERT INTO order_chunks (
-                    plan_id, chunk_index, limit_price, size_usdc, size_shares, status
-                ) VALUES (?, ?, ?, ?, ?, 'pending')
+                INSERT INTO bet_ledger (
+                    proposed_at, match_id, fixture_key, market_type,
+                    polymarket_market_id, polymarket_token_id,
+                    side_label, model_prob, market_price_at_proposal, edge_pp,
+                    side, size_usdc, fees_estimated_usdc,
+                    status, mode, bet_kind, strategy_label,
+                    bankroll_at_proposal, phase, xi_signature,
+                    toss_winner_team_id, toss_chose_to, kickoff_at, model_snapshot,
+                    kelly_uncapped_stake
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, 'real', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (plan_id, i, limit_price, this_chunk_usdc, size_shares),
+                (
+                    proposed_at, match_id, fixture_key, market_type,
+                    polymarket_market_id, polymarket_token_id,
+                    side_label, model_prob, market_price_at_proposal, edge_pp,
+                    side.upper(), size_usdc, fees_est,
+                    requested_mode, strategy_label,
+                    bankroll_at_proposal, phase, xi_signature,
+                    toss_winner_team_id, toss_chose_to, kickoff_at, model_snapshot,
+                    kelly_uncapped_stake,
+                ),
             )
+            bet_id = cur.lastrowid
+            conn.commit()
+        except Exception as exc:
+            logger.error(f"Failed to insert proposed TWAP bet: {exc}")
+            return {
+                "success": False,
+                "bet_id": None,
+                "plan_id": None,
+                "status": "errored",
+                "reason": f"DB insert failed: {exc}",
+            }
 
-        conn.commit()
-    except Exception as exc:
-        conn.rollback()
-        conn.close()
-        logger.error(f"Failed to write TWAP order plan: {exc}")
-        return {
-            "success": False,
-            "bet_id": bet_id,
-            "plan_id": None,
-            "status": "errored",
-            "reason": f"Order plan write failed: {exc}",
-        }
+        # Step 3: compute chunk sizing
+        if price_step_pp is None:
+            price_step_pp = float(os.getenv("TWAP_PRICE_STEP_PP", "2"))
 
-    conn.close()
+        chunk_size = min(size_usdc, best_ask_size * 0.5 * base_price)
+        chunk_size = max(chunk_size, POLYMARKET_MIN_ORDER_USDC)
+        chunks_total = max(1, math.ceil(size_usdc / chunk_size))
+        chunk_size = round(size_usdc / chunks_total, 4)
+
+        # Derive price_step dynamically: walk from base_price to max_acceptable_price
+        price_range = max_acceptable_price - base_price
+        if chunks_total > 1 and price_range > 0:
+            computed_step_pp = (price_range * 100.0) / chunks_total
+        else:
+            computed_step_pp = price_step_pp
+
+        # Step 4: write order_plan
+        try:
+            cur.execute(
+                """
+                INSERT INTO order_plans (
+                    bet_ledger_id, fixture_key, strategy_label, token_id, side,
+                    total_size_usdc, chunk_size_usdc, chunks_total,
+                    max_acceptable_price, base_price, price_step_pp,
+                    kickoff_at, model_prob, market_price_at_plan,
+                    status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+                """,
+                (
+                    bet_id, fixture_key, strategy_label or "",
+                    polymarket_token_id, side.upper(),
+                    size_usdc, chunk_size, chunks_total,
+                    max_acceptable_price, base_price, computed_step_pp,
+                    kickoff_at, model_prob, market_price_at_proposal,
+                    proposed_at,
+                ),
+            )
+            plan_id = cur.lastrowid
+
+            # Step 5: pre-compute chunk schedule
+            for i in range(chunks_total):
+                limit_price = base_price + ((i + 1) * computed_step_pp / 100.0)
+                limit_price = min(limit_price, max_acceptable_price)
+                limit_price = round(limit_price, 4)
+                this_chunk_usdc = chunk_size if i < chunks_total - 1 else round(size_usdc - chunk_size * (chunks_total - 1), 4)
+                size_shares = max(round(this_chunk_usdc / limit_price, 4), POLYMARKET_MIN_SHARES) if limit_price > 0 else 0
+
+                cur.execute(
+                    """
+                    INSERT INTO order_chunks (
+                        plan_id, chunk_index, limit_price, size_usdc, size_shares, status
+                    ) VALUES (?, ?, ?, ?, ?, 'pending')
+                    """,
+                    (plan_id, i, limit_price, this_chunk_usdc, size_shares),
+                )
+
+            conn.commit()
+        except Exception as exc:
+            conn.rollback()
+            logger.error(f"Failed to write TWAP order plan: {exc}")
+            return {
+                "success": False,
+                "bet_id": bet_id,
+                "plan_id": None,
+                "status": "errored",
+                "reason": f"Order plan write failed: {exc}",
+            }
 
     logger.info(
         f"TWAP plan #{plan_id} created: {chunks_total} chunks x ${chunk_size:.2f} "

@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -44,90 +44,89 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    conn = get_connection()
-    cur = conn.cursor()
+    with get_db_connection() as conn:
+        cur = conn.cursor()
 
-    cur.execute(
-        """
-        SELECT plan_id, bet_ledger_id, fixture_key, strategy_label,
-               chunks_placed, chunks_filled, filled_size_usdc, status, kickoff_at
-        FROM order_plans
-        WHERE status IN ('pending', 'executing')
-        ORDER BY kickoff_at
-        """
-    )
-    plans = cur.fetchall()
+        cur.execute(
+            """
+            SELECT plan_id, bet_ledger_id, fixture_key, strategy_label,
+                   chunks_placed, chunks_filled, filled_size_usdc, status, kickoff_at
+            FROM order_plans
+            WHERE status IN ('pending', 'executing')
+            ORDER BY kickoff_at
+            """
+        )
+        plans = cur.fetchall()
 
-    if not plans:
-        logger.info("No pending/executing TWAP plans — nothing to clean up.")
-        return 0
+        if not plans:
+            logger.info("No pending/executing TWAP plans — nothing to clean up.")
+            return 0
 
-    logger.info("Found %d non-terminal TWAP plan(s):", len(plans))
-    for p in plans:
-        logger.info(
-            "  plan #%s  %s  %s  placed=%s filled=%s  filled_usdc=%.2f  kickoff=%s",
-            p["plan_id"], p["fixture_key"], p["strategy_label"],
-            p["chunks_placed"], p["chunks_filled"],
-            (p["filled_size_usdc"] or 0.0), p["kickoff_at"],
+        logger.info("Found %d non-terminal TWAP plan(s):", len(plans))
+        for p in plans:
+            logger.info(
+                "  plan #%s  %s  %s  placed=%s filled=%s  filled_usdc=%.2f  kickoff=%s",
+                p["plan_id"], p["fixture_key"], p["strategy_label"],
+                p["chunks_placed"], p["chunks_filled"],
+                (p["filled_size_usdc"] or 0.0), p["kickoff_at"],
+            )
+
+        if args.dry_run:
+            logger.info("[DRY-RUN] No CLOB or DB changes made.")
+            return 0
+
+        from src.integrations.polymarket import PolymarketClient
+        from src.integrations.polymarket.clob_fills import (
+            fetch_all_clob_trades,
+            finalize_plan_from_chunks,
+            index_fills_by_order_id,
+            sync_placed_chunk_fills,
         )
 
-    if args.dry_run:
-        logger.info("[DRY-RUN] No CLOB or DB changes made.")
-        return 0
+        pm = PolymarketClient()
 
-    from src.integrations.polymarket import PolymarketClient
-    from src.integrations.polymarket.clob_fills import (
-        fetch_all_clob_trades,
-        finalize_plan_from_chunks,
-        index_fills_by_order_id,
-        sync_placed_chunk_fills,
-    )
-
-    pm = PolymarketClient()
-
-    # 1. Cancel every resting order on the book so nothing fills mid-cleanup.
-    try:
-        resp = pm.cancel_all_orders()
-        logger.info("cancel_all_orders -> %s", resp)
-    except Exception as exc:
-        logger.warning("cancel_all_orders failed (continuing): %s", exc)
-
-    # 2. Pull trade history once so we can capture any real maker fills.
-    try:
-        trades = fetch_all_clob_trades(pm)
-        fills = index_fills_by_order_id(trades)
-    except Exception as exc:
-        logger.warning("CLOB trade fetch failed; finalizing from local chunks only: %s", exc)
-        fills = {}
-
-    now_iso = datetime.now(timezone.utc).isoformat()
-    n_completed = 0
-    n_cancelled = 0
-
-    for p in plans:
-        plan_id = p["plan_id"]
+        # 1. Cancel every resting order on the book so nothing fills mid-cleanup.
         try:
-            if fills:
-                sync_placed_chunk_fills(conn, cur, fills, plan_id=plan_id)
-            # Resting chunks were cancelled on-chain above; reflect that locally
-            # so finalize can transition the plan to a terminal state.
-            cur.execute(
-                "UPDATE order_chunks SET status = 'cancelled' "
-                "WHERE plan_id = ? AND status IN ('pending', 'placed')",
-                (plan_id,),
-            )
-            result = finalize_plan_from_chunks(conn, cur, plan_id)
-            final_status = result.get("status") if isinstance(result, dict) else None
-            if final_status == "completed":
-                n_completed += 1
-            else:
-                n_cancelled += 1
-            logger.info("plan #%s finalized -> %s", plan_id, final_status or result)
+            resp = pm.cancel_all_orders()
+            logger.info("cancel_all_orders -> %s", resp)
         except Exception as exc:
-            logger.error("plan #%s finalize failed: %s", plan_id, exc)
+            logger.warning("cancel_all_orders failed (continuing): %s", exc)
 
-    conn.commit()
-    conn.close()
+        # 2. Pull trade history once so we can capture any real maker fills.
+        try:
+            trades = fetch_all_clob_trades(pm)
+            fills = index_fills_by_order_id(trades)
+        except Exception as exc:
+            logger.warning("CLOB trade fetch failed; finalizing from local chunks only: %s", exc)
+            fills = {}
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        n_completed = 0
+        n_cancelled = 0
+
+        for p in plans:
+            plan_id = p["plan_id"]
+            try:
+                if fills:
+                    sync_placed_chunk_fills(conn, cur, fills, plan_id=plan_id)
+                # Resting chunks were cancelled on-chain above; reflect that locally
+                # so finalize can transition the plan to a terminal state.
+                cur.execute(
+                    "UPDATE order_chunks SET status = 'cancelled' "
+                    "WHERE plan_id = ? AND status IN ('pending', 'placed')",
+                    (plan_id,),
+                )
+                result = finalize_plan_from_chunks(conn, cur, plan_id)
+                final_status = result.get("status") if isinstance(result, dict) else None
+                if final_status == "completed":
+                    n_completed += 1
+                else:
+                    n_cancelled += 1
+                logger.info("plan #%s finalized -> %s", plan_id, final_status or result)
+            except Exception as exc:
+                logger.error("plan #%s finalize failed: %s", plan_id, exc)
+
+        conn.commit()
 
     logger.info(
         "Done. %d plan(s) completed (had real fills), %d plan(s) cancelled.",

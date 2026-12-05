@@ -31,7 +31,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import DATABASE_PATH
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.features.player_distributions import PlayerDistributionBuilder
 from src.features.venue_stats import VenueStatsBuilder
 from src.utils.format_constants import balls_for_format, phase_for_over
@@ -286,188 +286,187 @@ class BallTrainingDataGenerator:
         if self.venue_stats is None:
             self.load_venue_stats()
         
-        conn = get_connection()
-        cursor = conn.cursor()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
         
-        # Load ELO lookups for fast historical lookup
-        self.load_elo_lookups(cursor)
+            # Load ELO lookups for fast historical lookup
+            self.load_elo_lookups(cursor)
         
-        logger.info("Querying deliveries with match context...")
+            logger.info("Querying deliveries with match context...")
         
-        # Query deliveries with match and innings context (including team IDs for ELO)
-        query = """
-            SELECT 
-                d.delivery_id,
-                d.innings_id,
-                d.over_number,
-                d.ball_number,
-                d.batter_id,
-                d.bowler_id,
-                d.runs_batter,
-                d.is_wicket,
-                i.innings_number,
-                i.batting_team_id,
-                i.bowling_team_id,
-                i.total_runs as innings_runs_so_far,
-                i.total_wickets as innings_wickets_so_far,
-                m.match_id,
-                m.date,
-                m.venue_id
-            FROM deliveries d
-            JOIN innings i ON d.innings_id = i.innings_id
-            JOIN matches m ON i.match_id = m.match_id
-            WHERE m.match_type = ? AND m.gender = ?
-            ORDER BY m.date, d.delivery_id
-        """
+            # Query deliveries with match and innings context (including team IDs for ELO)
+            query = """
+                SELECT 
+                    d.delivery_id,
+                    d.innings_id,
+                    d.over_number,
+                    d.ball_number,
+                    d.batter_id,
+                    d.bowler_id,
+                    d.runs_batter,
+                    d.is_wicket,
+                    i.innings_number,
+                    i.batting_team_id,
+                    i.bowling_team_id,
+                    i.total_runs as innings_runs_so_far,
+                    i.total_wickets as innings_wickets_so_far,
+                    m.match_id,
+                    m.date,
+                    m.venue_id
+                FROM deliveries d
+                JOIN innings i ON d.innings_id = i.innings_id
+                JOIN matches m ON i.match_id = m.match_id
+                WHERE m.match_type = ? AND m.gender = ?
+                ORDER BY m.date, d.delivery_id
+            """
         
-        if limit:
-            query += f" LIMIT {limit}"
+            if limit:
+                query += f" LIMIT {limit}"
         
-        cursor.execute(query, (self.format_type, self.gender))
-        rows = cursor.fetchall()
+            cursor.execute(query, (self.format_type, self.gender))
+            rows = cursor.fetchall()
         
-        logger.info(f"Processing {len(rows)} deliveries...")
+            logger.info(f"Processing {len(rows)} deliveries...")
         
-        # We need running totals per innings
-        # Compute these as we iterate
+            # We need running totals per innings
+            # Compute these as we iterate
         
-        features = []
-        targets = []
-        metadata = []
+            features = []
+            targets = []
+            metadata = []
         
-        # Track innings state
-        current_innings_id = None
-        innings_runs = 0
-        innings_wickets = 0
-        innings_balls = 0
-        first_innings_score = None
+            # Track innings state
+            current_innings_id = None
+            innings_runs = 0
+            innings_wickets = 0
+            innings_balls = 0
+            first_innings_score = None
         
-        for row in tqdm(rows, desc="Building features"):
-            innings_id = row['innings_id']
+            for row in tqdm(rows, desc="Building features"):
+                innings_id = row['innings_id']
             
-            # Reset on new innings
-            if innings_id != current_innings_id:
-                # Save first innings score for second innings target
-                if current_innings_id is not None and row['innings_number'] == 2:
-                    # Look up first innings total
-                    cursor.execute("""
-                        SELECT total_runs FROM innings 
-                        WHERE match_id = ? AND innings_number = 1
-                    """, (row['match_id'],))
-                    first_innings = cursor.fetchone()
-                    first_innings_score = first_innings['total_runs'] if first_innings else None
-                else:
-                    first_innings_score = None
+                # Reset on new innings
+                if innings_id != current_innings_id:
+                    # Save first innings score for second innings target
+                    if current_innings_id is not None and row['innings_number'] == 2:
+                        # Look up first innings total
+                        cursor.execute("""
+                            SELECT total_runs FROM innings 
+                            WHERE match_id = ? AND innings_number = 1
+                        """, (row['match_id'],))
+                        first_innings = cursor.fetchone()
+                        first_innings_score = first_innings['total_runs'] if first_innings else None
+                    else:
+                        first_innings_score = None
                 
-                current_innings_id = innings_id
-                innings_runs = 0
-                innings_wickets = 0
-                innings_balls = 0
+                    current_innings_id = innings_id
+                    innings_runs = 0
+                    innings_wickets = 0
+                    innings_balls = 0
             
-            # Get current state BEFORE this delivery
-            over = row['over_number']
-            ball = row['ball_number']
+                # Get current state BEFORE this delivery
+                over = row['over_number']
+                ball = row['ball_number']
             
-            # Calculate target/required rate for 2nd innings.
-            # Format-aware: T20 = 120 legal balls per innings, ODI = 300.
-            # Was hardcoded to 120 which silently mis-trained ODI rows.
-            target = None
-            required_rate = 0.0
-            if row['innings_number'] == 2 and first_innings_score is not None:
-                target = first_innings_score + 1
-                balls_remaining = balls_for_format(self.format_type) - innings_balls
-                if balls_remaining > 0:
-                    runs_needed = target - innings_runs
-                    required_rate = runs_needed * 6 / balls_remaining if runs_needed > 0 else 0
+                # Calculate target/required rate for 2nd innings.
+                # Format-aware: T20 = 120 legal balls per innings, ODI = 300.
+                # Was hardcoded to 120 which silently mis-trained ODI rows.
+                target = None
+                required_rate = 0.0
+                if row['innings_number'] == 2 and first_innings_score is not None:
+                    target = first_innings_score + 1
+                    balls_remaining = balls_for_format(self.format_type) - innings_balls
+                    if balls_remaining > 0:
+                        runs_needed = target - innings_runs
+                        required_rate = runs_needed * 6 / balls_remaining if runs_needed > 0 else 0
 
-            # Phase features (format-aware: T20 6/15, ODI 10/40)
-            is_powerplay, is_middle, is_death = get_innings_phase(over, self.format_type)
+                # Phase features (format-aware: T20 6/15, ODI 10/40)
+                is_powerplay, is_middle, is_death = get_innings_phase(over, self.format_type)
             
-            # Get player distributions
-            batter_dist = self.player_distributions.get_batter_vector(row['batter_id'])
-            bowler_dist = self.player_distributions.get_bowler_vector(row['bowler_id'])
+                # Get player distributions
+                batter_dist = self.player_distributions.get_batter_vector(row['batter_id'])
+                bowler_dist = self.player_distributions.get_bowler_vector(row['bowler_id'])
             
-            # Get venue features (4 features)
-            venue_features = self.venue_stats.get_venue_features(row['venue_id'])
+                # Get venue features (4 features)
+                venue_features = self.venue_stats.get_venue_features(row['venue_id'])
             
-            # Get ELO features (5 features) - using HISTORICAL ELOs at match date
-            match_date = str(row['date'])[:10]  # YYYY-MM-DD
+                # Get ELO features (5 features) - using HISTORICAL ELOs at match date
+                match_date = str(row['date'])[:10]  # YYYY-MM-DD
             
-            # Team ELOs
-            batting_team_elo = get_team_elo_at_date(
-                self.team_elo_lookup, row['batting_team_id'], match_date
-            )
-            bowling_team_elo = get_team_elo_at_date(
-                self.team_elo_lookup, row['bowling_team_id'], match_date
-            )
-            team_elo_diff = batting_team_elo - bowling_team_elo
+                # Team ELOs
+                batting_team_elo = get_team_elo_at_date(
+                    self.team_elo_lookup, row['batting_team_id'], match_date
+                )
+                bowling_team_elo = get_team_elo_at_date(
+                    self.team_elo_lookup, row['bowling_team_id'], match_date
+                )
+                team_elo_diff = batting_team_elo - bowling_team_elo
             
-            # Player ELOs
-            batter_elo = get_player_elo_at_date(
-                self.player_elo_lookup, row['batter_id'], match_date, 'batting'
-            )
-            bowler_elo = get_player_elo_at_date(
-                self.player_elo_lookup, row['bowler_id'], match_date, 'bowling'
-            )
+                # Player ELOs
+                batter_elo = get_player_elo_at_date(
+                    self.player_elo_lookup, row['batter_id'], match_date, 'batting'
+                )
+                bowler_elo = get_player_elo_at_date(
+                    self.player_elo_lookup, row['bowler_id'], match_date, 'bowling'
+                )
             
-            # Build feature vector (34 total features)
-            feature = np.concatenate([
-                # Match state (6 features)
-                np.array([
-                    row['innings_number'],      # 1 or 2
-                    over,                        # 0-19
-                    innings_balls,               # balls bowled in innings so far
-                    innings_runs,                # runs scored so far
-                    innings_wickets,             # wickets lost so far
-                    required_rate,               # required rate (0 if first innings)
-                ]),
-                # Phase one-hot (3 features)
-                np.array([is_powerplay, is_middle, is_death]),
-                # Batter distribution (8 features)
-                batter_dist,
-                # Bowler distribution (8 features)
-                bowler_dist,
-                # Venue features (4 features)
-                venue_features,
-                # Team ELO features (3 features) - normalized
-                np.array([
-                    normalize_elo(batting_team_elo),
-                    normalize_elo(bowling_team_elo),
-                    team_elo_diff / 200  # raw difference, normalized
-                ]),
-                # Player ELO features (2 features) - normalized
-                np.array([
-                    normalize_elo(batter_elo),
-                    normalize_elo(bowler_elo)
+                # Build feature vector (34 total features)
+                feature = np.concatenate([
+                    # Match state (6 features)
+                    np.array([
+                        row['innings_number'],      # 1 or 2
+                        over,                        # 0-19
+                        innings_balls,               # balls bowled in innings so far
+                        innings_runs,                # runs scored so far
+                        innings_wickets,             # wickets lost so far
+                        required_rate,               # required rate (0 if first innings)
+                    ]),
+                    # Phase one-hot (3 features)
+                    np.array([is_powerplay, is_middle, is_death]),
+                    # Batter distribution (8 features)
+                    batter_dist,
+                    # Bowler distribution (8 features)
+                    bowler_dist,
+                    # Venue features (4 features)
+                    venue_features,
+                    # Team ELO features (3 features) - normalized
+                    np.array([
+                        normalize_elo(batting_team_elo),
+                        normalize_elo(bowling_team_elo),
+                        team_elo_diff / 200  # raw difference, normalized
+                    ]),
+                    # Player ELO features (2 features) - normalized
+                    np.array([
+                        normalize_elo(batter_elo),
+                        normalize_elo(bowler_elo)
+                    ])
                 ])
-            ])
             
-            features.append(feature)
+                features.append(feature)
             
-            # Target: outcome class
-            target_class = outcome_to_class(row['runs_batter'], row['is_wicket'])
-            targets.append(target_class)
+                # Target: outcome class
+                target_class = outcome_to_class(row['runs_batter'], row['is_wicket'])
+                targets.append(target_class)
             
-            # Metadata
-            metadata.append({
-                'delivery_id': row['delivery_id'],
-                'match_id': row['match_id'],
-                'innings_number': row['innings_number'],
-                'over': over,
-                'ball': ball,
-                'batter_id': row['batter_id'],
-                'bowler_id': row['bowler_id'],
-                'venue_id': row['venue_id'],
-                'date': row['date']
-            })
+                # Metadata
+                metadata.append({
+                    'delivery_id': row['delivery_id'],
+                    'match_id': row['match_id'],
+                    'innings_number': row['innings_number'],
+                    'over': over,
+                    'ball': ball,
+                    'batter_id': row['batter_id'],
+                    'bowler_id': row['bowler_id'],
+                    'venue_id': row['venue_id'],
+                    'date': row['date']
+                })
             
-            # Update innings state AFTER recording
-            innings_balls += 1
-            innings_runs += row['runs_batter']
-            if row['is_wicket']:
-                innings_wickets += 1
+                # Update innings state AFTER recording
+                innings_balls += 1
+                innings_runs += row['runs_batter']
+                if row['is_wicket']:
+                    innings_wickets += 1
         
-        conn.close()
         
         X = np.array(features, dtype=np.float32)
         y = np.array(targets, dtype=np.int64)

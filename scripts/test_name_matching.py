@@ -18,49 +18,47 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.features.name_matcher import PlayerNameMatcher
 
 
 def get_sample_players(gender='male', limit=20):
     """Get sample players from database."""
-    conn = get_connection()
-    cursor = conn.cursor()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
     
-    cursor.execute("""
-        SELECT DISTINCT p.player_id, p.name, t.name as team_name
-        FROM players p
-        JOIN player_match_stats pms ON p.player_id = pms.player_id
-        JOIN teams t ON pms.team_id = t.team_id
-        JOIN matches m ON pms.match_id = m.match_id
-        WHERE m.match_type = 'T20' AND m.gender = ?
-        ORDER BY p.player_id
-        LIMIT ?
-    """, (gender, limit))
+        cursor.execute("""
+            SELECT DISTINCT p.player_id, p.name, t.name as team_name
+            FROM players p
+            JOIN player_match_stats pms ON p.player_id = pms.player_id
+            JOIN teams t ON pms.team_id = t.team_id
+            JOIN matches m ON pms.match_id = m.match_id
+            WHERE m.match_type = 'T20' AND m.gender = ?
+            ORDER BY p.player_id
+            LIMIT ?
+        """, (gender, limit))
     
-    players = cursor.fetchall()
-    conn.close()
+        players = cursor.fetchall()
     return players
 
 
 def get_teams_with_player_counts(gender='male'):
     """Get teams and their player counts."""
-    conn = get_connection()
-    cursor = conn.cursor()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
     
-    cursor.execute("""
-        SELECT t.name, COUNT(DISTINCT pms.player_id) as player_count
-        FROM teams t
-        JOIN matches m ON t.team_id IN (m.team1_id, m.team2_id)
-        JOIN player_match_stats pms ON pms.match_id = m.match_id
-        WHERE m.match_type = 'T20' AND m.gender = ?
-        GROUP BY t.team_id
-        ORDER BY player_count DESC
-        LIMIT 20
-    """, (gender,))
+        cursor.execute("""
+            SELECT t.name, COUNT(DISTINCT pms.player_id) as player_count
+            FROM teams t
+            JOIN matches m ON t.team_id IN (m.team1_id, m.team2_id)
+            JOIN player_match_stats pms ON pms.match_id = m.match_id
+            WHERE m.match_type = 'T20' AND m.gender = ?
+            GROUP BY t.team_id
+            ORDER BY player_count DESC
+            LIMIT 20
+        """, (gender,))
     
-    teams = cursor.fetchall()
-    conn.close()
+        teams = cursor.fetchall()
     return teams
 
 

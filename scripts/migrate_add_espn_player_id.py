@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import DATABASE_PATH
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logging.basicConfig(
     level=logging.INFO,
@@ -35,31 +35,29 @@ def migrate_add_espn_player_id():
     logger.info("Starting migration: Adding espn_player_id column to players table")
     
     try:
-        conn = get_connection(DATABASE_PATH)
-        cursor = conn.cursor()
+        with get_db_connection(DATABASE_PATH) as conn:
+            cursor = conn.cursor()
         
-        # Check if column exists
-        if column_exists(conn, 'players', 'espn_player_id'):
-            logger.info("✅ 'espn_player_id' column already exists")
-            conn.close()
-            return True
+            # Check if column exists
+            if column_exists(conn, 'players', 'espn_player_id'):
+                logger.info("✅ 'espn_player_id' column already exists")
+                return True
         
-        # Add espn_player_id column
-        logger.info("Adding 'espn_player_id' column to players table...")
-        cursor.execute("""
-            ALTER TABLE players ADD COLUMN espn_player_id INTEGER
-        """)
-        logger.info("✓ Added 'espn_player_id' column")
+            # Add espn_player_id column
+            logger.info("Adding 'espn_player_id' column to players table...")
+            cursor.execute("""
+                ALTER TABLE players ADD COLUMN espn_player_id INTEGER
+            """)
+            logger.info("✓ Added 'espn_player_id' column")
         
-        # Create index for fast lookups
-        logger.info("Creating index for ESPN player ID lookups...")
-        cursor.execute("""
-            CREATE INDEX IF NOT EXISTS idx_players_espn_id ON players(espn_player_id)
-        """)
-        logger.info("✓ Created index on espn_player_id column")
+            # Create index for fast lookups
+            logger.info("Creating index for ESPN player ID lookups...")
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_players_espn_id ON players(espn_player_id)
+            """)
+            logger.info("✓ Created index on espn_player_id column")
         
-        conn.commit()
-        conn.close()
+            conn.commit()
         
         logger.info("✅ Migration completed successfully!")
         logger.info("The database now supports ESPN player ID matching")

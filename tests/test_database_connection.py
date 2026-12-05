@@ -96,20 +96,40 @@ def test_no_with_raw_sqlite_connection_anywhere() -> None:
     )
 
 
-def test_app_never_calls_raw_get_connection() -> None:
-    """Flask routes/helpers in app/ must use get_db_connection(), not manual close()."""
+def test_app_and_src_never_call_raw_get_connection() -> None:
+    """app/ and src/ (except src/data/database.py) must use get_db_connection()."""
+    allowed = {Path("src/data/database.py")}
     offenders: list[str] = []
-    for path in _iter_python_files("app"):
+    for path in _iter_python_files("app", "src"):
+        rel = path.relative_to(REPO_ROOT)
+        if rel in allowed:
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            if _call_name(node) in {"get_connection", "sqlite3.connect"}:
-                rel = path.relative_to(REPO_ROOT)
-                offenders.append(f"{rel}:{node.lineno} calls {_call_name(node)}()")
+            callee = _call_name(node)
+            if callee in {"get_connection", "sqlite3.connect"}:
+                offenders.append(f"{rel}:{node.lineno} calls {callee}()")
 
     assert not offenders, (
-        "app/ must use `with get_db_connection() as conn:` so connections are always "
-        "closed even when a route or query raises:\n  "
+        "app/ and src/ must use `with get_db_connection() as conn:` so connections are "
+        "always closed even when a query or route raises:\n  "
         + "\n  ".join(offenders)
+    )
+
+
+def test_scripts_never_call_raw_get_connection() -> None:
+    """scripts/ must use get_db_connection(), not raw get_connection() with manual close()."""
+    offenders: list[str] = []
+    for path in _iter_python_files("scripts"):
+        rel = path.relative_to(REPO_ROOT)
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if _call_name(node) == "get_connection":
+                offenders.append(f"{rel}:{node.lineno} calls get_connection()")
+
+    assert not offenders, (
+        "scripts/ must use `with get_db_connection() as conn:` instead of raw "
+        "`get_connection()`:\n  " + "\n  ".join(offenders)
     )
 
 

@@ -17,7 +17,7 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
@@ -72,42 +72,41 @@ def main():
     
     try:
         # Get database connection
-        conn = get_connection()
-        cursor = conn.cursor()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
         
-        print("\n🔍 Checking existing schema...")
+            print("\n🔍 Checking existing schema...")
         
-        # Check what tables exist
-        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-        existing_tables = {row[0] for row in cursor.fetchall()}
+            # Check what tables exist
+            cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+            existing_tables = {row[0] for row in cursor.fetchall()}
         
-        print(f"  Found {len(existing_tables)} existing tables")
+            print(f"  Found {len(existing_tables)} existing tables")
         
-        # Apply updates for missing tables
-        updates_applied = 0
+            # Apply updates for missing tables
+            updates_applied = 0
         
-        if 'crex_team_cache' not in existing_tables:
-            apply_crex_team_cache_schema(cursor)
-            updates_applied += 1
-        else:
-            print("📋 crex_team_cache table already exists")
-            
-            # Verify it has correct schema
-            cursor.execute("PRAGMA table_info(crex_team_cache)")
-            columns = {row[1] for row in cursor.fetchall()}  # row[1] is column name
-            expected_columns = {'fkey', 'gender', 'display_name', 'db_team_id', 'db_team_name', 
-                              'match_confidence', 'source', 'last_validated', 'last_seen', 'created_at'}
-            
-            missing_columns = expected_columns - columns
-            if missing_columns:
-                print(f"  ⚠️  Missing columns: {missing_columns}")
-                print("  Consider dropping and recreating table if schema is outdated")
+            if 'crex_team_cache' not in existing_tables:
+                apply_crex_team_cache_schema(cursor)
+                updates_applied += 1
             else:
-                print("  ✅ Schema looks correct")
+                print("📋 crex_team_cache table already exists")
+            
+                # Verify it has correct schema
+                cursor.execute("PRAGMA table_info(crex_team_cache)")
+                columns = {row[1] for row in cursor.fetchall()}  # row[1] is column name
+                expected_columns = {'fkey', 'gender', 'display_name', 'db_team_id', 'db_team_name', 
+                                  'match_confidence', 'source', 'last_validated', 'last_seen', 'created_at'}
+            
+                missing_columns = expected_columns - columns
+                if missing_columns:
+                    print(f"  ⚠️  Missing columns: {missing_columns}")
+                    print("  Consider dropping and recreating table if schema is outdated")
+                else:
+                    print("  ✅ Schema looks correct")
         
-        # Commit changes
-        conn.commit()
-        conn.close()
+            # Commit changes
+            conn.commit()
         
         print(f"\n🎉 Database schema update completed!")
         print(f"  Applied {updates_applied} updates")

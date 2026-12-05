@@ -113,9 +113,8 @@ class V3Simulator(V2Simulator):
         if not team_id or not match_date_str or not this_xi:
             return 1.0
         try:
-            from src.data.database import get_connection
-            conn = get_connection()
-            try:
+            from src.data.database import get_db_connection
+            with get_db_connection() as conn:
                 cur = conn.cursor()
                 # Find the team's 3 most-recent matches BEFORE this date
                 cur.execute(
@@ -148,8 +147,6 @@ class V3Simulator(V2Simulator):
                     return 0.0
                 overlap = len(this_xi_set & prior_xi)
                 return overlap / len(this_xi_set)
-            finally:
-                conn.close()
         except Exception as exc:
             logger.debug(f"V3 xi-overlap lookup failed for team {team_id}: {exc}")
             return 1.0

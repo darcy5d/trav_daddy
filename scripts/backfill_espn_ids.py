@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.api.espn_scraper import ESPNCricInfoScraper
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from config import DATABASE_PATH
 
 logging.basicConfig(
@@ -45,79 +45,78 @@ def backfill_espn_ids():
     total_players_matched = 0
     total_ids_updated = 0
     
-    conn = get_connection()
-    cursor = conn.cursor()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
     
-    # Process each match
-    for i, match in enumerate(matches, 1):
-        logger.info(f"\n[{i}/{len(matches)}] Processing: {match.title}")
+        # Process each match
+        for i, match in enumerate(matches, 1):
+            logger.info(f"\n[{i}/{len(matches)}] Processing: {match.title}")
         
-        try:
-            # Get match details (includes squads)
-            details = scraper.get_match_details(match.match_url)
+            try:
+                # Get match details (includes squads)
+                details = scraper.get_match_details(match.match_url)
             
-            if not details:
-                logger.warning(f"Could not fetch details for {match.title}")
-                continue
-            
-            # Match teams to database
-            team1_db = scraper.match_team_to_db(details.team1, details.gender) if details.team1 else None
-            team2_db = scraper.match_team_to_db(details.team2, details.gender) if details.team2 else None
-            
-            # Process both teams
-            for team_num, (espn_team, db_team) in enumerate([
-                (details.team1, team1_db),
-                (details.team2, team2_db)
-            ], 1):
-                if not espn_team or not db_team:
+                if not details:
+                    logger.warning(f"Could not fetch details for {match.title}")
                     continue
-                
-                team_name = db_team[1] if db_team else "Unknown"
-                logger.info(f"  Team {team_num}: {team_name} - {len(espn_team.players)} players")
-                
-                # Match players to database
-                matched_players = scraper.match_players_to_db(espn_team, team_name, details.gender)
-                
-                total_players_found += len(matched_players)
-                
-                for player in matched_players:
-                    if not player.db_player_id:
-                        continue  # Not matched
-                    
-                    total_players_matched += 1
-                    
-                    # Check if ESPN ID already set
-                    cursor.execute(
-                        "SELECT espn_player_id FROM players WHERE player_id = ?",
-                        (player.db_player_id,)
-                    )
-                    row = cursor.fetchone()
-                    
-                    if row and row['espn_player_id']:
-                        # Already has ESPN ID
-                        if row['espn_player_id'] != player.espn_id:
-                            logger.warning(
-                                f"    ESPN ID mismatch for {player.name}: "
-                                f"DB has {row['espn_player_id']}, ESPN has {player.espn_id}"
-                            )
+            
+                # Match teams to database
+                team1_db = scraper.match_team_to_db(details.team1, details.gender) if details.team1 else None
+                team2_db = scraper.match_team_to_db(details.team2, details.gender) if details.team2 else None
+            
+                # Process both teams
+                for team_num, (espn_team, db_team) in enumerate([
+                    (details.team1, team1_db),
+                    (details.team2, team2_db)
+                ], 1):
+                    if not espn_team or not db_team:
                         continue
+                
+                    team_name = db_team[1] if db_team else "Unknown"
+                    logger.info(f"  Team {team_num}: {team_name} - {len(espn_team.players)} players")
+                
+                    # Match players to database
+                    matched_players = scraper.match_players_to_db(espn_team, team_name, details.gender)
+                
+                    total_players_found += len(matched_players)
+                
+                    for player in matched_players:
+                        if not player.db_player_id:
+                            continue  # Not matched
                     
-                    # Update ESPN ID
-                    cursor.execute(
-                        "UPDATE players SET espn_player_id = ? WHERE player_id = ?",
-                        (player.espn_id, player.db_player_id)
-                    )
-                    total_ids_updated += 1
-                    logger.info(f"    ✓ Updated {player.name} (DB ID: {player.db_player_id}) with ESPN ID: {player.espn_id}")
+                        total_players_matched += 1
+                    
+                        # Check if ESPN ID already set
+                        cursor.execute(
+                            "SELECT espn_player_id FROM players WHERE player_id = ?",
+                            (player.db_player_id,)
+                        )
+                        row = cursor.fetchone()
+                    
+                        if row and row['espn_player_id']:
+                            # Already has ESPN ID
+                            if row['espn_player_id'] != player.espn_id:
+                                logger.warning(
+                                    f"    ESPN ID mismatch for {player.name}: "
+                                    f"DB has {row['espn_player_id']}, ESPN has {player.espn_id}"
+                                )
+                            continue
+                    
+                        # Update ESPN ID
+                        cursor.execute(
+                            "UPDATE players SET espn_player_id = ? WHERE player_id = ?",
+                            (player.espn_id, player.db_player_id)
+                        )
+                        total_ids_updated += 1
+                        logger.info(f"    ✓ Updated {player.name} (DB ID: {player.db_player_id}) with ESPN ID: {player.espn_id}")
             
-            # Commit after each match
-            conn.commit()
+                # Commit after each match
+                conn.commit()
             
-        except Exception as e:
-            logger.error(f"Error processing match {match.title}: {e}")
-            continue
+            except Exception as e:
+                logger.error(f"Error processing match {match.title}: {e}")
+                continue
     
-    conn.close()
     
     # Summary
     logger.info("\n" + "=" * 70)
@@ -129,11 +128,10 @@ def backfill_espn_ids():
     logger.info(f"Match rate: {total_players_matched/total_players_found*100:.1f}%")
     
     # Verify
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) as total, COUNT(espn_player_id) as with_espn FROM players")
-    row = cursor.fetchone()
-    conn.close()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) as total, COUNT(espn_player_id) as with_espn FROM players")
+        row = cursor.fetchone()
     
     logger.info(f"\nDatabase status:")
     logger.info(f"  Total players: {row['total']}")

@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.data.database import get_connection, init_risk_columns
+from src.data.database import get_db_connection, init_risk_columns
 from src.integrations.polymarket.sizing import compute_sizing_context
 
 RATE_LIMIT_SLEEP = 0.3
@@ -161,13 +161,10 @@ def main() -> int:
     init_risk_columns()
     kinds = ["real", "paper"] if args.kind == "both" else [args.kind]
 
-    conn = get_connection()
-    try:
+    with get_db_connection() as conn:
         _backfill_kelly(conn, args.dry_run)
         _backfill_held(conn, args.dry_run)
         _backfill_cashed(conn, kinds, args.dry_run)
-    finally:
-        conn.close()
     print("Backfill complete.")
     return 0
 

@@ -238,15 +238,12 @@ def can_place_bet(
 
     All caps come from BETTING_CONFIG which is env-driven (BETTING_*).
     """
+    from contextlib import nullcontext
     from config import BETTING_CONFIG
+    from src.data.database import get_db_connection
 
-    own_conn = False
-    if conn is None:
-        from src.data.database import get_connection
-        conn = get_connection()
-        own_conn = True
-
-    try:
+    conn_ctx = nullcontext(conn) if conn is not None else get_db_connection()
+    with conn_ctx as conn:
         # 1. Kill switch
         if BETTING_CONFIG.get("kill_switch"):
             return RiskGateDecision(
@@ -475,9 +472,6 @@ def can_place_bet(
             cap_remaining_today=cap_remaining_today,
             cap_remaining_deposit=cap_remaining_deposit,
         )
-    finally:
-        if own_conn:
-            conn.close()
 
 
 def _exit_health_snapshot(open_exposure: float) -> Dict[str, Any]:
@@ -516,7 +510,7 @@ def _exit_health_snapshot(open_exposure: float) -> Dict[str, Any]:
 def get_risk_status() -> Dict[str, Any]:
     """Return a snapshot of current risk-gate state for the UI."""
     from config import BETTING_CONFIG
-    from src.data.database import get_connection
+    from src.data.database import get_db_connection
     from src.integrations.polymarket.live_bankroll import (
         bankroll_snapshot,
         get_max_deploy_usdc,
@@ -525,8 +519,7 @@ def get_risk_status() -> Dict[str, Any]:
         get_portfolio_value,
     )
 
-    conn = get_connection()
-    try:
+    with get_db_connection() as conn:
         todays_stakes = _todays_filled_stakes(conn)
         todays_loss = _todays_realised_loss(conn)
         open_exposure = _open_exposure_usdc(conn)
@@ -537,8 +530,6 @@ def get_risk_status() -> Dict[str, Any]:
         max_per_day = get_max_per_day_usdc(conn)
         max_loss_per_day = get_max_loss_per_day_usdc(conn)
         snap = bankroll_snapshot(conn)
-    finally:
-        conn.close()
 
     return {
         "mode": BETTING_CONFIG.get("mode", "OFF").upper(),
@@ -603,7 +594,7 @@ def get_strategy_breakdown() -> Dict[str, Any]:
     Bankroll is wallet-driven: portfolio_value × allocation_weight per strategy.
     """
     from config import BETTING_CONFIG
-    from src.data.database import get_connection
+    from src.data.database import get_db_connection
     from src.integrations.polymarket.live_bankroll import (
         get_portfolio_value,
         get_strategy_bankroll,
@@ -618,8 +609,7 @@ def get_strategy_breakdown() -> Dict[str, Any]:
     default_cap = float(BETTING_CONFIG.get("max_deposit_per_strategy_usdc", 0))
     kickoff_day_mode = uses_kickoff_day_open_cap()
 
-    conn = get_connection()
-    try:
+    with get_db_connection() as conn:
         portfolio = get_portfolio_value(conn)
         cur = conn.cursor()
         cur.execute(
@@ -704,8 +694,6 @@ def get_strategy_breakdown() -> Dict[str, Any]:
                 "n_errored": int(row["n_errored"] or 0),
                 "win_rate": round(n_wins / n_settled, 3) if n_settled > 0 else None,
             })
-    finally:
-        conn.close()
 
     return {
         "strategies": rows,

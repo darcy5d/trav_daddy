@@ -20,7 +20,7 @@ from typing import Dict, List, Optional, Set, TYPE_CHECKING
 if TYPE_CHECKING:
     from src.api.crex_scraper import CREXScraper, CREXMatch
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -46,23 +46,21 @@ class TournamentTeamLearner:
     def _ensure_schema_ready(self):
         """Ensure tournament learning fields exist in variants table."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            # Check if tournament fields exist
-            cursor.execute("PRAGMA table_info(crex_team_variants)")
-            columns = {row[1] for row in cursor.fetchall()}
-            
-            # Add tournament learning fields if missing
-            if 'is_tournament_team' not in columns:
-                cursor.execute("ALTER TABLE crex_team_variants ADD COLUMN is_tournament_team BOOLEAN DEFAULT FALSE")
-                cursor.execute("ALTER TABLE crex_team_variants ADD COLUMN learned_from_match_id TEXT")
-                cursor.execute("ALTER TABLE crex_team_variants ADD COLUMN tournament_series TEXT")
-                cursor.execute("CREATE INDEX IF NOT EXISTS idx_variants_tournament ON crex_team_variants(is_tournament_team)")
-                conn.commit()
-                logger.info("Added tournament learning fields to variants table")
-            
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                # Check if tournament fields exist
+                cursor.execute("PRAGMA table_info(crex_team_variants)")
+                columns = {row[1] for row in cursor.fetchall()}
+                
+                # Add tournament learning fields if missing
+                if 'is_tournament_team' not in columns:
+                    cursor.execute("ALTER TABLE crex_team_variants ADD COLUMN is_tournament_team BOOLEAN DEFAULT FALSE")
+                    cursor.execute("ALTER TABLE crex_team_variants ADD COLUMN learned_from_match_id TEXT")
+                    cursor.execute("ALTER TABLE crex_team_variants ADD COLUMN tournament_series TEXT")
+                    cursor.execute("CREATE INDEX IF NOT EXISTS idx_variants_tournament ON crex_team_variants(is_tournament_team)")
+                    conn.commit()
+                    logger.info("Added tournament learning fields to variants table")
             
         except sqlite3.OperationalError as e:
             logger.debug(f"Tournament schema check failed: {e}")
@@ -191,29 +189,28 @@ class TournamentTeamLearner:
         
         # Store in variants table as tournament team
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                INSERT OR REPLACE INTO crex_team_variants
-                (fkey, full_name, short_name, parent_team, team_type, gender,
-                 db_team_id, db_team_name, match_confidence, source, 
-                 is_tournament_team, learned_from_match_id, tournament_series,
-                 created_at, last_updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                fkey, learned_name, fkey, learned_name,  # Tournament teams are their own "parent"
-                'tournament', source_match.gender,
-                db_match[0] if db_match else None,
-                db_match[1] if db_match else None, 
-                1.0 if db_match else None,
-                'tournament_learning',
-                True, source_match.crex_id, source_match.series_id,
-                datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
-            ))
-            
-            conn.commit()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    INSERT OR REPLACE INTO crex_team_variants
+                    (fkey, full_name, short_name, parent_team, team_type, gender,
+                     db_team_id, db_team_name, match_confidence, source, 
+                     is_tournament_team, learned_from_match_id, tournament_series,
+                     created_at, last_updated)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    fkey, learned_name, fkey, learned_name,  # Tournament teams are their own "parent"
+                    'tournament', source_match.gender,
+                    db_match[0] if db_match else None,
+                    db_match[1] if db_match else None, 
+                    1.0 if db_match else None,
+                    'tournament_learning',
+                    True, source_match.crex_id, source_match.series_id,
+                    datetime.utcnow().isoformat(), datetime.utcnow().isoformat()
+                ))
+                
+                conn.commit()
             
         except sqlite3.OperationalError as e:
             logger.debug(f"Failed to cache tournament team {fkey}: {e}")
@@ -221,20 +218,19 @@ class TournamentTeamLearner:
     def get_learning_stats(self) -> Dict:
         """Get statistics about tournament team learning."""
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            
-            cursor.execute("""
-                SELECT 
-                    COUNT(*) as tournament_teams,
-                    COUNT(CASE WHEN db_team_id IS NOT NULL THEN 1 END) as matched,
-                    COUNT(DISTINCT tournament_series) as tournaments
-                FROM crex_team_variants  
-                WHERE is_tournament_team = TRUE
-            """)
-            
-            row = cursor.fetchone()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    SELECT 
+                        COUNT(*) as tournament_teams,
+                        COUNT(CASE WHEN db_team_id IS NOT NULL THEN 1 END) as matched,
+                        COUNT(DISTINCT tournament_series) as tournaments
+                    FROM crex_team_variants  
+                    WHERE is_tournament_team = TRUE
+                """)
+                
+                row = cursor.fetchone()
             
             if row:
                 return {

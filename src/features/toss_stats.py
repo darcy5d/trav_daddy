@@ -13,7 +13,7 @@ import pickle
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -31,57 +31,55 @@ class TossStatistics:
         """
         Build toss statistics from historical match data.
         """
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # Get toss decision rates by format and gender
-        for format_type in ['T20', 'ODI']:
-            for gender in ['male', 'female']:
-                cursor.execute("""
-                    SELECT 
-                        toss_decision,
-                        COUNT(*) as count
-                    FROM matches
-                    WHERE match_type = ? AND gender = ? 
-                    AND toss_decision IS NOT NULL
-                    GROUP BY toss_decision
-                """, (format_type, gender))
-                
-                rows = cursor.fetchall()
-                total = sum(row['count'] for row in rows)
-                
-                if total > 0:
-                    rates = {}
-                    for row in rows:
-                        rates[row['toss_decision']] = row['count'] / total
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Get toss decision rates by format and gender
+            for format_type in ['T20', 'ODI']:
+                for gender in ['male', 'female']:
+                    cursor.execute("""
+                        SELECT 
+                            toss_decision,
+                            COUNT(*) as count
+                        FROM matches
+                        WHERE match_type = ? AND gender = ? 
+                        AND toss_decision IS NOT NULL
+                        GROUP BY toss_decision
+                    """, (format_type, gender))
                     
-                    # Ensure both bat and field exist
-                    rates.setdefault('bat', 0.0)
-                    rates.setdefault('field', 0.0)
+                    rows = cursor.fetchall()
+                    total = sum(row['count'] for row in rows)
                     
-                    self.decision_rates[(format_type, gender)] = rates
-                    logger.info(f"{format_type} {gender}: bat={rates['bat']:.2%}, field={rates['field']:.2%} ({total} matches)")
-        
-        # Get toss winner advantage (win rate when winning toss)
-        for format_type in ['T20', 'ODI']:
-            for gender in ['male', 'female']:
-                cursor.execute("""
-                    SELECT 
-                        COUNT(*) as total,
-                        SUM(CASE WHEN toss_winner_id = winner_id THEN 1 ELSE 0 END) as toss_winner_won
-                    FROM matches
-                    WHERE match_type = ? AND gender = ?
-                    AND toss_winner_id IS NOT NULL
-                    AND winner_id IS NOT NULL
-                """, (format_type, gender))
-                
-                row = cursor.fetchone()
-                if row and row['total'] > 0:
-                    advantage = row['toss_winner_won'] / row['total']
-                    self.toss_winner_advantage[(format_type, gender)] = advantage
-                    logger.info(f"{format_type} {gender} toss winner wins: {advantage:.2%}")
-        
-        conn.close()
+                    if total > 0:
+                        rates = {}
+                        for row in rows:
+                            rates[row['toss_decision']] = row['count'] / total
+                        
+                        # Ensure both bat and field exist
+                        rates.setdefault('bat', 0.0)
+                        rates.setdefault('field', 0.0)
+                        
+                        self.decision_rates[(format_type, gender)] = rates
+                        logger.info(f"{format_type} {gender}: bat={rates['bat']:.2%}, field={rates['field']:.2%} ({total} matches)")
+            
+            # Get toss winner advantage (win rate when winning toss)
+            for format_type in ['T20', 'ODI']:
+                for gender in ['male', 'female']:
+                    cursor.execute("""
+                        SELECT 
+                            COUNT(*) as total,
+                            SUM(CASE WHEN toss_winner_id = winner_id THEN 1 ELSE 0 END) as toss_winner_won
+                        FROM matches
+                        WHERE match_type = ? AND gender = ?
+                        AND toss_winner_id IS NOT NULL
+                        AND winner_id IS NOT NULL
+                    """, (format_type, gender))
+                    
+                    row = cursor.fetchone()
+                    if row and row['total'] > 0:
+                        advantage = row['toss_winner_won'] / row['total']
+                        self.toss_winner_advantage[(format_type, gender)] = advantage
+                        logger.info(f"{format_type} {gender} toss winner wins: {advantage:.2%}")
     
     def get_decision_rates(
         self, 

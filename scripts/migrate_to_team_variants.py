@@ -23,7 +23,7 @@ sys.path.insert(0, str(project_root))
 
 from src.api.crex_scraper import CREXScraper
 from src.data.team_variant_resolver import CREXTeamVariantResolver
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 # Setup logging
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
@@ -32,112 +32,109 @@ logger = logging.getLogger(__name__)
 
 def ensure_variants_table():
     """Ensure the team variants table exists."""
-    conn = get_connection()
-    cursor = conn.cursor()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
     
-    # Check if old cache table exists
-    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='crex_team_cache'")
-    has_old_cache = cursor.fetchone() is not None
+        # Check if old cache table exists
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='crex_team_cache'")
+        has_old_cache = cursor.fetchone() is not None
     
-    # Check if new variants table exists
-    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='crex_team_variants'")
-    has_variants = cursor.fetchone() is not None
+        # Check if new variants table exists
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='crex_team_variants'")
+        has_variants = cursor.fetchone() is not None
     
-    if not has_variants:
-        print("📋 Creating crex_team_variants table...")
-        # Apply the schema (should match schema.sql)
-        cursor.execute("""
-            CREATE TABLE crex_team_variants (
-                fkey TEXT PRIMARY KEY,           
-                full_name TEXT NOT NULL,         
-                short_name TEXT,                 
-                parent_team TEXT NOT NULL,       
-                team_type TEXT NOT NULL CHECK(team_type IN ('main', 'a-team', 'women', 'u19', 'u19-women', 'special')),
-                gender TEXT NOT NULL DEFAULT 'male' CHECK(gender IN ('male', 'female')),
-                db_team_id INTEGER,              
-                db_team_name TEXT,               
-                match_confidence REAL,           
-                source TEXT DEFAULT 'directory', 
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        if not has_variants:
+            print("📋 Creating crex_team_variants table...")
+            # Apply the schema (should match schema.sql)
+            cursor.execute("""
+                CREATE TABLE crex_team_variants (
+                    fkey TEXT PRIMARY KEY,           
+                    full_name TEXT NOT NULL,         
+                    short_name TEXT,                 
+                    parent_team TEXT NOT NULL,       
+                    team_type TEXT NOT NULL CHECK(team_type IN ('main', 'a-team', 'women', 'u19', 'u19-women', 'special')),
+                    gender TEXT NOT NULL DEFAULT 'male' CHECK(gender IN ('male', 'female')),
+                    db_team_id INTEGER,              
+                    db_team_name TEXT,               
+                    match_confidence REAL,           
+                    source TEXT DEFAULT 'directory', 
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 
-                FOREIGN KEY (db_team_id) REFERENCES teams(team_id)
-            )
-        """)
+                    FOREIGN KEY (db_team_id) REFERENCES teams(team_id)
+                )
+            """)
         
-        cursor.execute("CREATE INDEX idx_team_variants_parent ON crex_team_variants(parent_team)")  
-        cursor.execute("CREATE INDEX idx_team_variants_type ON crex_team_variants(team_type)")
-        cursor.execute("CREATE INDEX idx_team_variants_gender ON crex_team_variants(gender)")
+            cursor.execute("CREATE INDEX idx_team_variants_parent ON crex_team_variants(parent_team)")  
+            cursor.execute("CREATE INDEX idx_team_variants_type ON crex_team_variants(team_type)")
+            cursor.execute("CREATE INDEX idx_team_variants_gender ON crex_team_variants(gender)")
         
-        conn.commit()
-        print("  ✅ Table created with indexes")
-    else:
-        print("📋 crex_team_variants table already exists")
+            conn.commit()
+            print("  ✅ Table created with indexes")
+        else:
+            print("📋 crex_team_variants table already exists")
     
-    conn.close()
     return has_old_cache, has_variants
 
 
 def migrate_old_cache_data():
     """Migrate any data from old crex_team_cache table."""
     try:
-        conn = get_connection()
-        cursor = conn.cursor()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
         
-        # Check if old cache has data
-        cursor.execute("SELECT COUNT(*) FROM crex_team_cache")
-        old_count = cursor.fetchone()[0]
+            # Check if old cache has data
+            cursor.execute("SELECT COUNT(*) FROM crex_team_cache")
+            old_count = cursor.fetchone()[0]
         
-        if old_count == 0:
-            print("📊 No data in old cache to migrate")
-            conn.close()
-            return 0
+            if old_count == 0:
+                print("📊 No data in old cache to migrate")
+                return 0
         
-        print(f"📊 Migrating {old_count} entries from old cache...")
+            print(f"📊 Migrating {old_count} entries from old cache...")
         
-        # Get old cache entries
-        cursor.execute("""
-            SELECT fkey, gender, display_name, db_team_id, db_team_name, 
-                   match_confidence, source
-            FROM crex_team_cache
-        """)
-        
-        old_entries = cursor.fetchall()
-        migrated = 0
-        
-        for entry in old_entries:
-            fkey, gender, display_name, db_team_id, db_team_name, confidence, source = entry
-            
-            # Skip if already exists in variants table
-            cursor.execute("SELECT fkey FROM crex_team_variants WHERE fkey = ?", (fkey,))
-            if cursor.fetchone():
-                continue
-            
-            # Classify the team type from display name
-            if display_name.endswith(' A') or ' A ' in display_name:
-                team_type = 'a-team'
-                parent_team = display_name.replace(' A', '').strip()
-            elif 'Women' in display_name:
-                team_type = 'women' 
-                parent_team = display_name.replace(' Women', '').strip()
-            else:
-                team_type = 'main'
-                parent_team = display_name
-            
-            # Insert into variants table
+            # Get old cache entries
             cursor.execute("""
-                INSERT INTO crex_team_variants
-                (fkey, full_name, parent_team, team_type, gender,
-                 db_team_id, db_team_name, match_confidence, source, 
-                 created_at, last_updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-            """, (fkey, display_name, parent_team, team_type, gender,
-                  db_team_id, db_team_name, confidence, f'migrated_{source}'))
-            
-            migrated += 1
+                SELECT fkey, gender, display_name, db_team_id, db_team_name, 
+                       match_confidence, source
+                FROM crex_team_cache
+            """)
         
-        conn.commit()
-        conn.close()
+            old_entries = cursor.fetchall()
+            migrated = 0
+        
+            for entry in old_entries:
+                fkey, gender, display_name, db_team_id, db_team_name, confidence, source = entry
+            
+                # Skip if already exists in variants table
+                cursor.execute("SELECT fkey FROM crex_team_variants WHERE fkey = ?", (fkey,))
+                if cursor.fetchone():
+                    continue
+            
+                # Classify the team type from display name
+                if display_name.endswith(' A') or ' A ' in display_name:
+                    team_type = 'a-team'
+                    parent_team = display_name.replace(' A', '').strip()
+                elif 'Women' in display_name:
+                    team_type = 'women' 
+                    parent_team = display_name.replace(' Women', '').strip()
+                else:
+                    team_type = 'main'
+                    parent_team = display_name
+            
+                # Insert into variants table
+                cursor.execute("""
+                    INSERT INTO crex_team_variants
+                    (fkey, full_name, parent_team, team_type, gender,
+                     db_team_id, db_team_name, match_confidence, source, 
+                     created_at, last_updated)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+                """, (fkey, display_name, parent_team, team_type, gender,
+                      db_team_id, db_team_name, confidence, f'migrated_{source}'))
+            
+                migrated += 1
+        
+            conn.commit()
         
         print(f"  ✅ Migrated {migrated} cache entries")
         return migrated

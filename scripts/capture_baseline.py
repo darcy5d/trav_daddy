@@ -23,7 +23,7 @@ from collections import defaultdict
 project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.data.country_mapping import get_country_for_city
 
 logging.basicConfig(
@@ -257,9 +257,7 @@ def main():
     
     # Database stats
     logger.info("Connecting to database...")
-    conn = get_connection()
-    
-    try:
+    with get_db_connection() as conn:
         logger.info("Getting match statistics...")
         snapshot['matches'] = get_match_stats(conn)
         
@@ -275,8 +273,6 @@ def main():
         logger.info("Getting table row counts...")
         snapshot['table_counts'] = get_table_row_counts(conn)
         
-    finally:
-        conn.close()
     
     # Model files
     logger.info("Checking model files...")

@@ -32,7 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.data.database import get_connection, init_cashout_columns
+from src.data.database import get_db_connection, init_cashout_columns
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.polymarket.cashout import scan_for_cashouts
 
@@ -65,16 +65,14 @@ def main() -> int:
     # Ensure cashout columns exist (idempotent, fast)
     init_cashout_columns()
 
-    conn = get_connection()
     poly_client = PolymarketClient()
 
-    summary = scan_for_cashouts(
-        conn=conn,
-        poly_client=poly_client,
-        dry_run=args.dry_run,
-    )
-
-    conn.close()
+    with get_db_connection() as conn:
+        summary = scan_for_cashouts(
+            conn=conn,
+            poly_client=poly_client,
+            dry_run=args.dry_run,
+        )
 
     mode_tag = "[DRY-RUN] " if args.dry_run else ""
 

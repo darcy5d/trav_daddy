@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from src.api.cricket_data_client import (
     CricketDataClient, 
     WBBLMatch, 
@@ -197,38 +197,36 @@ class LineupService:
         if not api_venue:
             return None, None
         
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # Step 1: Try exact match first (fastest)
-        cursor.execute("""
-            SELECT venue_id, name, city
-            FROM venues
-            WHERE name || ', ' || city = ?
-            OR name = ?
-            LIMIT 1
-        """, (api_venue, api_venue.split(',')[0].strip()))
-        
-        result = cursor.fetchone()
-        
-        if result:
-            conn.close()
-            full_name = f"{result['name']}, {result['city']}" if result['city'] else result['name']
-            logger.info(f"Exact venue match: '{api_venue}' -> {result['venue_id']}: {full_name}")
-            return result['venue_id'], full_name
-        
-        # Step 2: Fuzzy matching - get all venues with matches for this gender
-        cursor.execute("""
-            SELECT v.venue_id, v.name, v.city, COUNT(m.match_id) as match_count
-            FROM venues v
-            JOIN matches m ON m.venue_id = v.venue_id
-            WHERE m.match_type = 'T20' AND m.gender = ?
-            GROUP BY v.venue_id
-            HAVING match_count >= 3
-        """, (gender,))
-        
-        all_venues = cursor.fetchall()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Step 1: Try exact match first (fastest)
+            cursor.execute("""
+                SELECT venue_id, name, city
+                FROM venues
+                WHERE name || ', ' || city = ?
+                OR name = ?
+                LIMIT 1
+            """, (api_venue, api_venue.split(',')[0].strip()))
+            
+            result = cursor.fetchone()
+            
+            if result:
+                full_name = f"{result['name']}, {result['city']}" if result['city'] else result['name']
+                logger.info(f"Exact venue match: '{api_venue}' -> {result['venue_id']}: {full_name}")
+                return result['venue_id'], full_name
+            
+            # Step 2: Fuzzy matching - get all venues with matches for this gender
+            cursor.execute("""
+                SELECT v.venue_id, v.name, v.city, COUNT(m.match_id) as match_count
+                FROM venues v
+                JOIN matches m ON m.venue_id = v.venue_id
+                WHERE m.match_type = 'T20' AND m.gender = ?
+                GROUP BY v.venue_id
+                HAVING match_count >= 3
+            """, (gender,))
+            
+            all_venues = cursor.fetchall()
         
         if not all_venues:
             logger.warning(f"No venues found in DB for gender={gender}")
@@ -258,19 +256,18 @@ class LineupService:
         # Step 3: City-based fallback - find most popular venue in matching city
         city_part = api_venue.split(',')[-1].strip() if ',' in api_venue else None
         if city_part:
-            conn = get_connection()
-            cursor = conn.cursor()
-            cursor.execute("""
-                SELECT v.venue_id, v.name, v.city, COUNT(m.match_id) as match_count
-                FROM venues v
-                JOIN matches m ON m.venue_id = v.venue_id
-                WHERE LOWER(v.city) = LOWER(?) AND m.gender = ?
-                GROUP BY v.venue_id
-                ORDER BY match_count DESC
-                LIMIT 1
-            """, (city_part, gender))
-            result = cursor.fetchone()
-            conn.close()
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("""
+                    SELECT v.venue_id, v.name, v.city, COUNT(m.match_id) as match_count
+                    FROM venues v
+                    JOIN matches m ON m.venue_id = v.venue_id
+                    WHERE LOWER(v.city) = LOWER(?) AND m.gender = ?
+                    GROUP BY v.venue_id
+                    ORDER BY match_count DESC
+                    LIMIT 1
+                """, (city_part, gender))
+                result = cursor.fetchone()
             
             if result:
                 full_name = f"{result['name']}, {result['city']}" if result['city'] else result['name']
@@ -339,41 +336,39 @@ class LineupService:
         Returns:
             Tuple of (list of player IDs, match date)
         """
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # Find most recent T20 match for this team
-        cursor.execute("""
-            SELECT m.match_id, m.date, t.team_id
-            FROM matches m
-            JOIN teams t ON t.team_id IN (m.team1_id, m.team2_id)
-            WHERE t.name = ? 
-            AND m.match_type = 'T20'
-            AND m.gender = ?
-            ORDER BY m.date DESC
-            LIMIT 1
-        """, (team_name, gender))
-        
-        result = cursor.fetchone()
-        if not result:
-            conn.close()
-            return [], ''
-        
-        match_id = result['match_id']
-        match_date = result['date']
-        team_id = result['team_id']
-        
-        # Get playing XI for that match
-        cursor.execute("""
-            SELECT p.player_id, p.name, pms.batting_position
-            FROM player_match_stats pms
-            JOIN players p ON pms.player_id = p.player_id
-            WHERE pms.match_id = ? AND pms.team_id = ?
-            ORDER BY pms.batting_position NULLS LAST
-        """, (match_id, team_id))
-        
-        players = cursor.fetchall()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            
+            # Find most recent T20 match for this team
+            cursor.execute("""
+                SELECT m.match_id, m.date, t.team_id
+                FROM matches m
+                JOIN teams t ON t.team_id IN (m.team1_id, m.team2_id)
+                WHERE t.name = ? 
+                AND m.match_type = 'T20'
+                AND m.gender = ?
+                ORDER BY m.date DESC
+                LIMIT 1
+            """, (team_name, gender))
+            
+            result = cursor.fetchone()
+            if not result:
+                return [], ''
+            
+            match_id = result['match_id']
+            match_date = result['date']
+            team_id = result['team_id']
+            
+            # Get playing XI for that match
+            cursor.execute("""
+                SELECT p.player_id, p.name, pms.batting_position
+                FROM player_match_stats pms
+                JOIN players p ON pms.player_id = p.player_id
+                WHERE pms.match_id = ? AND pms.team_id = ?
+                ORDER BY pms.batting_position NULLS LAST
+            """, (match_id, team_id))
+            
+            players = cursor.fetchall()
         
         player_ids = [p['player_id'] for p in players]
         logger.info(f"{team_name} ({gender}): {len(player_ids)} players from {match_date}")
@@ -391,20 +386,18 @@ class LineupService:
         Returns:
             Tuple of (batting_elo, bowling_elo) or (None, None)
         """
-        conn = get_connection()
-        cursor = conn.cursor()
-        
         batting_col = f'batting_elo_t20_{gender}'
         bowling_col = f'bowling_elo_t20_{gender}'
         
-        cursor.execute(f"""
-            SELECT {batting_col}, {bowling_col}
-            FROM player_current_elo
-            WHERE player_id = ?
-        """, (player_id,))
-        
-        result = cursor.fetchone()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                SELECT {batting_col}, {bowling_col}
+                FROM player_current_elo
+                WHERE player_id = ?
+            """, (player_id,))
+            
+            result = cursor.fetchone()
         
         if result:
             return result[batting_col], result[bowling_col]
@@ -616,9 +609,6 @@ class LineupService:
         if count <= 0:
             return []
         
-        conn = get_connection()
-        cursor = conn.cursor()
-        
         # Determine which ELO column to use
         elo_col = f'batting_elo_t20_{gender}' if role == 'batter' else f'bowling_elo_t20_{gender}'
         
@@ -651,9 +641,10 @@ class LineupService:
             LIMIT ?
         """
         
-        cursor.execute(query, (team_name, gender, count))
-        rows = cursor.fetchall()
-        conn.close()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(query, (team_name, gender, count))
+            rows = cursor.fetchall()
         
         players = []
         for row in rows:

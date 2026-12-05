@@ -27,16 +27,23 @@ class _FakeConnection:
     def close(self):
         return None
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
+        return False
+
 
 class TeamAliasMatchingTests(unittest.TestCase):
-    @patch("src.api.crex_scraper.get_connection")
-    def test_bengaluru_prefers_bangalore_alias_target(self, mock_get_connection):
+    @patch("src.api.crex_scraper.get_db_connection")
+    def test_bengaluru_prefers_bangalore_alias_target(self, mock_get_db_connection):
         # Simulate DB containing both legacy and renamed forms.
         rows = [
             {"team_id": 283, "name": "Royal Challengers Bengaluru"},
             {"team_id": 111, "name": "Royal Challengers Bangalore"},
         ]
-        mock_get_connection.return_value = _FakeConnection(rows)
+        mock_get_db_connection.return_value = _FakeConnection(rows)
         scraper = CREXScraper(request_delay=0.0)
         team = CREXTeam(
             crex_id="RCB",
@@ -49,13 +56,13 @@ class TeamAliasMatchingTests(unittest.TestCase):
         self.assertEqual(matched[0], 111)
         self.assertEqual(matched[1], "Royal Challengers Bangalore")
 
-    @patch("src.api.crex_scraper.get_connection")
-    def test_truncated_royal_challengers_name_maps_to_bangalore(self, mock_get_connection):
+    @patch("src.api.crex_scraper.get_db_connection")
+    def test_truncated_royal_challengers_name_maps_to_bangalore(self, mock_get_db_connection):
         rows = [
             {"team_id": 111, "name": "Royal Challengers Bangalore"},
             {"team_id": 118, "name": "Rajasthan Royals"},
         ]
-        mock_get_connection.return_value = _FakeConnection(rows)
+        mock_get_db_connection.return_value = _FakeConnection(rows)
         scraper = CREXScraper(request_delay=0.0)
         team = CREXTeam(
             crex_id="RCB",

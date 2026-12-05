@@ -20,7 +20,7 @@ sys.path.insert(0, str(project_root))
 
 from src.api.crex_scraper import CREXScraper
 from src.data.crex_team_directory import CREXTeamDirectoryScraper
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 from datetime import datetime
 
 # Setup logging
@@ -71,57 +71,56 @@ def main():
         print(f"\n💾 Step 2: Populate variants database...")
         print("(This validates each team against your trained model database)")
         
-        conn = get_connection()
-        cursor = conn.cursor()
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
         
-        # Clear existing comprehensive data (keep manually added ones)
-        print("Clearing old comprehensive data...")
-        cursor.execute("DELETE FROM crex_team_variants WHERE source = 'directory'")
+            # Clear existing comprehensive data (keep manually added ones)
+            print("Clearing old comprehensive data...")
+            cursor.execute("DELETE FROM crex_team_variants WHERE source = 'directory'")
         
-        populated_count = 0
-        matched_count = 0
+            populated_count = 0
+            matched_count = 0
         
-        print(f"Processing {len(variants)} variants...")
-        for i, variant in enumerate(variants):
-            if i % 200 == 0:  # Progress indicator
-                print(f"  Progress: {i+1}/{len(variants)} ({i/len(variants)*100:.1f}%)")
+            print(f"Processing {len(variants)} variants...")
+            for i, variant in enumerate(variants):
+                if i % 200 == 0:  # Progress indicator
+                    print(f"  Progress: {i+1}/{len(variants)} ({i/len(variants)*100:.1f}%)")
             
-            # Create temp team for database validation
-            from src.api.crex_scraper import CREXTeam
-            temp_team = CREXTeam(
-                crex_id=variant.fkey,
-                name=variant.parent_team,  # Use parent for database lookup
-                abbreviation=variant.fkey
-            )
+                # Create temp team for database validation
+                from src.api.crex_scraper import CREXTeam
+                temp_team = CREXTeam(
+                    crex_id=variant.fkey,
+                    name=variant.parent_team,  # Use parent for database lookup
+                    abbreviation=variant.fkey
+                )
             
-            # Validate through existing pipeline
-            db_match = crex_scraper.match_team_to_db(temp_team, variant.gender)
+                # Validate through existing pipeline
+                db_match = crex_scraper.match_team_to_db(temp_team, variant.gender)
             
-            # Store comprehensive variant
-            cursor.execute("""
-                INSERT OR REPLACE INTO crex_team_variants
-                (fkey, full_name, short_name, parent_team, team_type, gender,
-                 db_team_id, db_team_name, match_confidence, source,
-                 is_tournament_team, created_at, last_updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                variant.fkey, variant.full_name, variant.short_name,
-                variant.parent_team, variant.team_type, variant.gender,
-                db_match[0] if db_match else None,
-                db_match[1] if db_match else None,
-                1.0 if db_match else None,
-                'comprehensive_directory',
-                variant.team_type in ('tournament', 'special'),  # Mark special teams as tournament-like
-                datetime.utcnow().isoformat(),
-                datetime.utcnow().isoformat()
-            ))
+                # Store comprehensive variant
+                cursor.execute("""
+                    INSERT OR REPLACE INTO crex_team_variants
+                    (fkey, full_name, short_name, parent_team, team_type, gender,
+                     db_team_id, db_team_name, match_confidence, source,
+                     is_tournament_team, created_at, last_updated)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    variant.fkey, variant.full_name, variant.short_name,
+                    variant.parent_team, variant.team_type, variant.gender,
+                    db_match[0] if db_match else None,
+                    db_match[1] if db_match else None,
+                    1.0 if db_match else None,
+                    'comprehensive_directory',
+                    variant.team_type in ('tournament', 'special'),  # Mark special teams as tournament-like
+                    datetime.utcnow().isoformat(),
+                    datetime.utcnow().isoformat()
+                ))
             
-            populated_count += 1
-            if db_match:
-                matched_count += 1
+                populated_count += 1
+                if db_match:
+                    matched_count += 1
         
-        conn.commit()
-        conn.close()
+            conn.commit()
         
         print(f"\n📊 Population Results:")
         print(f"  Teams populated: {populated_count}")

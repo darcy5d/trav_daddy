@@ -15,39 +15,37 @@ from pathlib import Path
 project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root))
 
-from src.data.database import get_connection
+from src.data.database import get_db_connection
 
 
 def main():
-    conn = get_connection()
-    cursor = conn.cursor()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
 
-    # Check if venue already exists
-    cursor.execute(
-        "SELECT venue_id FROM venues WHERE name = ? AND city = ?",
-        ("Uplands College, White River", "White River")
-    )
-    if cursor.fetchone():
-        print("Uplands College, White River already exists in venues.")
-        conn.close()
-        return 0
-
-    cursor.execute(
-        """
-        INSERT INTO venues (name, city, country, canonical_name, region)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (
-            "Uplands College, White River",
-            "White River",
-            "South Africa",
-            "Uplands College, White River",
-            None,
+        # Check if venue already exists
+        cursor.execute(
+            "SELECT venue_id FROM venues WHERE name = ? AND city = ?",
+            ("Uplands College, White River", "White River")
         )
-    )
-    conn.commit()
-    venue_id = cursor.lastrowid
-    conn.close()
+        if cursor.fetchone():
+            print("Uplands College, White River already exists in venues.")
+            return 0
+
+        cursor.execute(
+            """
+            INSERT INTO venues (name, city, country, canonical_name, region)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                "Uplands College, White River",
+                "White River",
+                "South Africa",
+                "Uplands College, White River",
+                None,
+            )
+        )
+        conn.commit()
+        venue_id = cursor.lastrowid
     print(f"Added venue: Uplands College, White River (venue_id={venue_id})")
     return 0
 

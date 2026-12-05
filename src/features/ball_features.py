@@ -17,7 +17,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import DATABASE_PATH
-from src.data.database import get_connection
+from contextlib import ExitStack
+from src.data.database import get_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -82,17 +83,25 @@ class BallFeatureBuilder:
     """Builds ball-level features for simulation model training."""
     
     def __init__(self):
+        self._conn_stack = None
         self.conn = None
     
     def connect(self):
         """Establish database connection."""
-        self.conn = get_connection()
+        self.close()
+        stack = ExitStack()
+        self.conn = stack.enter_context(get_db_connection())
+        self._conn_stack = stack
         return self
     
     def close(self):
         """Close database connection."""
-        if self.conn:
+        if self._conn_stack is not None:
+            self._conn_stack.close()
+            self._conn_stack = None
+        elif self.conn is not None:
             self.conn.close()
+        self.conn = None
     
     def __enter__(self):
         return self.connect()

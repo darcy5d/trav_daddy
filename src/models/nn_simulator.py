@@ -373,69 +373,67 @@ def load_team_players(
     """
     Load team players with their historical distributions.
     """
-    from src.data.database import get_connection
+    from src.data.database import get_db_connection
     
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    # Get team ID
-    cursor.execute("SELECT team_id FROM teams WHERE name = ?", (team_name,))
-    row = cursor.fetchone()
-    if not row:
-        raise ValueError(f"Team '{team_name}' not found")
-    team_id = row['team_id']
-    
-    # Get recent players for this team (by batting appearances)
-    cursor.execute("""
-        SELECT DISTINCT p.player_id, p.name
-        FROM players p
-        JOIN player_match_stats pms ON p.player_id = pms.player_id
-        JOIN matches m ON pms.match_id = m.match_id
-        WHERE m.match_type = 'T20' AND m.gender = 'male'
-        AND pms.team_id = ?
-        AND pms.runs_scored > 0
-        GROUP BY p.player_id
-        ORDER BY MAX(m.date) DESC, SUM(pms.runs_scored) DESC
-        LIMIT ?
-    """, (team_id, n_batters))
-    
-    batters = []
-    for row in cursor.fetchall():
-        bat_dist = distributions.get_batter_vector(row['player_id'])
-        bowl_dist = distributions.get_bowler_vector(row['player_id'])
-        batters.append(Player(
-            player_id=row['player_id'],
-            name=row['name'],
-            batting_distribution=bat_dist,
-            bowling_distribution=bowl_dist
-        ))
-    
-    # Get bowlers
-    cursor.execute("""
-        SELECT DISTINCT p.player_id, p.name
-        FROM players p
-        JOIN player_match_stats pms ON p.player_id = pms.player_id
-        JOIN matches m ON pms.match_id = m.match_id
-        WHERE m.match_type = 'T20' AND m.gender = 'male'
-        AND pms.team_id = ?
-        AND pms.overs_bowled > 0
-        GROUP BY p.player_id
-        ORDER BY MAX(m.date) DESC, SUM(pms.wickets_taken) DESC
-        LIMIT ?
-    """, (team_id, n_bowlers))
-    
-    bowlers = []
-    for row in cursor.fetchall():
-        bat_dist = distributions.get_batter_vector(row['player_id'])
-        bowl_dist = distributions.get_bowler_vector(row['player_id'])
-        bowlers.append(Player(
-            player_id=row['player_id'],
-            name=row['name'],
-            batting_distribution=bat_dist,
-            bowling_distribution=bowl_dist
-        ))
-    
-    conn.close()
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        
+        # Get team ID
+        cursor.execute("SELECT team_id FROM teams WHERE name = ?", (team_name,))
+        row = cursor.fetchone()
+        if not row:
+            raise ValueError(f"Team '{team_name}' not found")
+        team_id = row['team_id']
+        
+        # Get recent players for this team (by batting appearances)
+        cursor.execute("""
+            SELECT DISTINCT p.player_id, p.name
+            FROM players p
+            JOIN player_match_stats pms ON p.player_id = pms.player_id
+            JOIN matches m ON pms.match_id = m.match_id
+            WHERE m.match_type = 'T20' AND m.gender = 'male'
+            AND pms.team_id = ?
+            AND pms.runs_scored > 0
+            GROUP BY p.player_id
+            ORDER BY MAX(m.date) DESC, SUM(pms.runs_scored) DESC
+            LIMIT ?
+        """, (team_id, n_batters))
+        
+        batters = []
+        for row in cursor.fetchall():
+            bat_dist = distributions.get_batter_vector(row['player_id'])
+            bowl_dist = distributions.get_bowler_vector(row['player_id'])
+            batters.append(Player(
+                player_id=row['player_id'],
+                name=row['name'],
+                batting_distribution=bat_dist,
+                bowling_distribution=bowl_dist
+            ))
+        
+        # Get bowlers
+        cursor.execute("""
+            SELECT DISTINCT p.player_id, p.name
+            FROM players p
+            JOIN player_match_stats pms ON p.player_id = pms.player_id
+            JOIN matches m ON pms.match_id = m.match_id
+            WHERE m.match_type = 'T20' AND m.gender = 'male'
+            AND pms.team_id = ?
+            AND pms.overs_bowled > 0
+            GROUP BY p.player_id
+            ORDER BY MAX(m.date) DESC, SUM(pms.wickets_taken) DESC
+            LIMIT ?
+        """, (team_id, n_bowlers))
+        
+        bowlers = []
+        for row in cursor.fetchall():
+            bat_dist = distributions.get_batter_vector(row['player_id'])
+            bowl_dist = distributions.get_bowler_vector(row['player_id'])
+            bowlers.append(Player(
+                player_id=row['player_id'],
+                name=row['name'],
+                batting_distribution=bat_dist,
+                bowling_distribution=bowl_dist
+            ))
     
     # Pad if needed
     while len(batters) < n_batters:
