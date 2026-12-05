@@ -43,6 +43,7 @@ from src.data.database import get_db_connection, init_mm_snapshots
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.polymarket.rewards import summarize_market_rewards
 from src.integrations.polymarket.upcoming import find_upcoming_cricket_events
+from src.utils.time_utils import utc_now_iso
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
@@ -50,10 +51,6 @@ logging.basicConfig(
 logger = logging.getLogger("scan_mm_markets")
 
 DEFAULT_MARKETS = ["moneyline", "top_batter", "most_sixes", "toss_match_double"]
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _volume_num(raw_market: Dict[str, Any]) -> Optional[float]:
@@ -163,7 +160,7 @@ def scan_once(
     dry_run: bool,
     max_stale_hours: float = 12.0,
 ) -> Dict[str, Any]:
-    ts = _now_iso()
+    ts = utc_now_iso()
     now = datetime.now(timezone.utc)
     fixtures = find_upcoming_cricket_events(
         client, hours_ahead=hours_ahead, include_started=True

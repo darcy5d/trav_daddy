@@ -48,6 +48,7 @@ from config import DATABASE_PATH
 import sqlite3
 
 from src.integrations.polymarket import PolymarketClient
+from src.utils.time_utils import utc_now_iso
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -55,10 +56,6 @@ logger = logging.getLogger(__name__)
 WON_PRICE = 0.95   # curPrice at/above this => resolved winner
 LOST_PRICE = 0.05  # curPrice at/below this => resolved loser
 DUST_SHARES = 1.0  # token position below this => treat as exited/redeemed
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _f(v: Any) -> Optional[float]:
@@ -131,7 +128,7 @@ def _classify(bet: sqlite3.Row, pos: Optional[Dict[str, Any]]) -> Dict[str, Any]
 def _apply(conn: sqlite3.Connection, plan: Dict[str, Any]) -> None:
     bet_id = plan["bet_id"]
     action = plan["action"]
-    now = _now()
+    now = utc_now_iso()
     if action in ("settle_win", "settle_loss"):
         outcome = 1 if action == "settle_win" else 0
         conn.execute(
@@ -218,7 +215,7 @@ def main() -> int:
     corrected_total = 0.0
     print()
     print("=" * 100)
-    print(f"CASHOUT FILL RECONCILE {'[APPLY]' if args.apply else '[DRY-RUN]'} — {_now()}")
+    print(f"CASHOUT FILL RECONCILE {'[APPLY]' if args.apply else '[DRY-RUN]'} — {utc_now_iso()}")
     print("=" * 100)
     print(f"  {'bet':>6}  {'side':<16} {'class':<18} {'action':<12} "
           f"{'held':>9} {'px':>6} {'booked$':>10} {'true$':>10} {'Δ$':>9}")

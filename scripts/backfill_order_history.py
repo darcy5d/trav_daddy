@@ -24,12 +24,10 @@ from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.utils.time_utils import utc_now_iso
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def backfill(dry_run: bool = False) -> dict:
@@ -63,7 +61,7 @@ def backfill(dry_run: bool = False) -> dict:
               AND COALESCE(bl.bet_kind, 'real') = 'real'
             """
         )
-        now = _utc_now_iso()
+        now = utc_now_iso()
         for row in cur.fetchall():
             oid = str(row["polymarket_order_id"])
             if oid in existing:

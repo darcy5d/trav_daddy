@@ -58,6 +58,7 @@ from typing import Any, Dict, Optional
 from src.integrations.polymarket import PolymarketClient
 from src.integrations.polymarket.sell_execution import marketable_sell
 from src.integrations.odds.polymarket_compare import POLYMARKET_TAKER_FEE
+from src.utils.time_utils import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +69,6 @@ logger = logging.getLogger(__name__)
 CASHOUT_HEARTBEAT_FILE = (
     Path(__file__).resolve().parents[3] / "data" / "paper_trading" / "cashout_scan_status.json"
 )
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def read_cashout_heartbeat() -> Optional[Dict[str, Any]]:
@@ -99,7 +96,7 @@ def _write_cashout_heartbeat(
     ``last_success_utc`` advances only on reachable runs and is otherwise
     carried forward, giving the gate a clean "exits last definitely worked" age.
     """
-    now_iso = _utc_now_iso()
+    now_iso = utc_now_iso()
     clob_reachable = (clob_attempts == 0) or (clob_successes > 0)
 
     last_success = now_iso if clob_reachable else None
@@ -418,7 +415,7 @@ def execute_cashout(
         }
 
     total_shares = fill_size_usdc / fill_price
-    now = _utc_now_iso()
+    now = utc_now_iso()
     is_simulated = dry_run or (bet_kind == "paper")
 
     # --- Determine the ACTUAL fill ---

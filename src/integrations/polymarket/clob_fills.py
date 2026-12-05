@@ -16,13 +16,11 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.utils.time_utils import utc_now_iso
+
 logger = logging.getLogger(__name__)
 
 END_CURSOR = "LTE="
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def trade_usdc(trade: Dict[str, Any]) -> float:
@@ -172,7 +170,7 @@ def apply_fill_to_chunk(
     if fill_usdc <= 0:
         return False
     avg_price = float(fill.get("avg_fill_price") or 0)
-    now_iso = _utc_now_iso()
+    now_iso = utc_now_iso()
 
     cur.execute(
         "SELECT status, fill_size_usdc FROM order_chunks WHERE chunk_id = ?",
@@ -303,7 +301,7 @@ def finalize_plan_from_chunks(
             SET chunks_filled = ?, filled_size_usdc = ?, avg_fill_price = ?, updated_at = ?
             WHERE plan_id = ?
             """,
-            (filled_count, total_filled_usdc, avg_fill, _utc_now_iso(), plan_id),
+            (filled_count, total_filled_usdc, avg_fill, utc_now_iso(), plan_id),
         )
         conn.commit()
         return {
@@ -323,7 +321,7 @@ def finalize_plan_from_chunks(
         SET status = ?, chunks_filled = ?, filled_size_usdc = ?, avg_fill_price = ?, updated_at = ?
         WHERE plan_id = ?
         """,
-        (final_status, filled_count, total_filled_usdc, avg_fill, _utc_now_iso(), plan_id),
+        (final_status, filled_count, total_filled_usdc, avg_fill, utc_now_iso(), plan_id),
     )
 
     cur.execute("SELECT bet_ledger_id FROM order_plans WHERE plan_id = ?", (plan_id,))
@@ -339,7 +337,7 @@ def finalize_plan_from_chunks(
         chunk_oid_row = cur.fetchone()
         primary_oid = chunk_oid_row["polymarket_order_id"] if chunk_oid_row else None
 
-        now_iso = _utc_now_iso()
+        now_iso = utc_now_iso()
         if total_filled_usdc > 0:
             cur.execute(
                 """

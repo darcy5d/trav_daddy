@@ -41,6 +41,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests
 
+from src.utils.time_utils import utc_now_iso
+
 logger = logging.getLogger(__name__)
 
 # --- Polygon constants --------------------------------------------------------
@@ -90,10 +92,6 @@ PM_SYSTEM_CONTRACTS: Set[str] = {
 # Polygon block time is ~2.1s; used only to translate a day-lookback into a
 # starting block for the keyless scan.
 POLYGON_SECONDS_PER_BLOCK = 2.1
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _ts_to_iso(unix_ts: int) -> str:
@@ -448,7 +446,7 @@ def _classify(
         flow = CapitalFlow(
             flow_type=direction,
             amount_usdc=t.amount_usdc,
-            ts_iso=_ts_to_iso(t.ts_unix) if t.ts_unix else _now_iso(),
+            ts_iso=_ts_to_iso(t.ts_unix) if t.ts_unix else utc_now_iso(),
             block=t.block,
             tx_hash=t.tx_hash,
             counterparty=counterparty,

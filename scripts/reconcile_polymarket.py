@@ -26,16 +26,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.utils.time_utils import utc_now_iso
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "data" / "paper_trading"
 END_CURSOR = "LTE="
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
 
 FILL_MATCH_TOLERANCE = 0.05  # 5% — match orphan DB row to a TAKER trade by stake
 
@@ -70,7 +67,7 @@ def _is_our_taker_sell(trade: Dict[str, Any]) -> bool:
 def _trade_timestamp_iso(trade: Dict[str, Any]) -> str:
     raw = trade.get("match_time") or trade.get("last_update")
     if raw is None:
-        return _utc_now_iso()
+        return utc_now_iso()
     try:
         ts = int(raw)
         return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
@@ -650,7 +647,7 @@ def _match_bets_to_trades(
             "side_label": fill.get("outcome"),
             "pm_stake_usdc": round(pm_usdc, 4),
             "fill_price": float(fill.get("avg_fill_price") or 0),
-            "trade_timestamp": _utc_now_iso(),
+            "trade_timestamp": utc_now_iso(),
             "transaction_hash": None,
             "trade": fill,
         })
@@ -1043,7 +1040,7 @@ def reconcile(
     strategy_report = _build_strategy_report(bets, reconciled, ghosts)
 
     summary: Dict[str, Any] = {
-        "generated_at": _utc_now_iso(),
+        "generated_at": utc_now_iso(),
         "since_days": since_days,
         "dry_run": dry_run,
         "n_clob_trades": len(trades),

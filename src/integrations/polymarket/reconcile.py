@@ -45,6 +45,7 @@ from src.integrations.polymarket import PolymarketClient
 from src.integrations.odds.polymarket_compare import (
     POLYMARKET_TAKER_FEE, PolymarketComparisonService,
 )
+from src.utils.time_utils import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -81,10 +82,6 @@ DEFAULT_MIN_HOURS_SINCE_KICKOFF = 8.0
 # the proposal-age gate so degenerate inputs don't silently roll back to
 # the loose 6h floor.
 MIN_HOURS_SINCE_PROPOSAL_FALLBACK_NO_KICKOFF = 24.0
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _fetch_unsettled_bets(conn: sqlite3.Connection) -> List[sqlite3.Row]:
@@ -914,7 +911,7 @@ def reconcile_pending_bets(
             if match_winner is None and settle_outcome == 1:
                 match_winner = side_label or None
 
-            now_iso = _utc_now_iso()
+            now_iso = utc_now_iso()
             conn.execute(
                 """
                 UPDATE bet_ledger
